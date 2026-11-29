@@ -373,3 +373,28 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
      - ALZ / EGG 아카이브: `UnEggEngine`(`UnEGG64.dll`)을 통해 파일 목록 파싱 및 암호 해제 100% 지원.
   2. **배포 패키징 시 모듈 일체 번들링 원칙**:
      - `bin\Release` 및 `dist\EasyZip` 스테이징 폴더에 `EasyZip.exe`, `EasyZipShell.dll`, `archive.dll`, `7za.exe`, `UnRAR64.dll`, `UnEGG64.dll`, `EasyZip.ico` 등 런타임 종속 모듈 7개를 모두 동봉하여 `easyinstall.exe` 단일 설치 파일(`EasyZipSetup.exe`) 및 `EasyZipSetup.zip`으로 원스톱 배포할 것.
+
+### 🧩 분할 압축 옵션(`splitSizeBytes`) 전달 누락 방지 및 호출 지점 전수 매핑 원칙
+- **실제 실수**:
+  - 압축 대화상자(`CompressDlg`)에 분할 크기 콤보박스(700MB, 4.7GB 등)와 옵션 구조체(`CompressOptions.splitSizeBytes`)를 성공적으로 구축해 두고도, 탐색기 우클릭 및 다중 파일 압축의 진입점인 `main.cpp`에서 `ArchiveEngine::Compress`를 호출할 때 `opts.splitSizeBytes` 인수를 누락함.
+  - 이로 인해 사용자가 콤보박스에서 아무리 분할 크기를 지정해도 항상 디폴트값 `0`(분할 안 함)으로 단일 파일로만 압축되는 심각한 기능 결함이 발생함.
+- **방지 원칙**:
+  1. 옵션 구조체에 신규 설정 필드가 추가되면, UI 대화상자 수집부뿐만 아니라 백엔드 엔진으로 전달되는 **모든 진입점(`main.cpp` 단일 압축, 다중 압축, 메인 창 등)의 함수 호출부를 전수 조사**하여 누락 없이 100% 매핑할 것.
+  2. 분할 압축 생성 시 7za/ZIP은 `opts.destArchivePath`에 `.001` 또는 `.z01` 등 확장자를 덧붙여 생성하므로, 압축 완료 후 메인 창에서 아카이브를 열 때 `splitSizeBytes > 0`인 경우 실제 생성된 첫 번째 분할 볼륨(`destPath + L".001"`)의 존재 여부를 검사하여 올바른 분할 세트가 열리도록 연동할 것.
+
+### 🛑 7za 백그라운드 프로세스 비대화형 플래그(`-p-`, `-y`, `-bd`) 및 파이프 블로킹 방지 원칙 (Hang 방지)
+- **실제 실수**:
+  - `SevenZipEngine`이 7z 목록 읽기(`7za l -slt`), 선택 추출(`ExtractSelected`), 무결성 검증(`TestArchive`)을 수행할 때 명령행에 `-p-`와 `-y` 플래그를 누락함.
+  - 7z 분할 볼륨이나 암호화된 파일을 열 때 백그라운드 숨김 콘솔의 7za가 stdin으로 `Enter password:` 입력을 무한 대기하며 멈췄고, 메인 UI 스레드가 `WaitForSingleObject`에 영구히 갇혀 EasyZip 창 전체가 응답 없음(Hang)으로 굳어버림.
+  - 또한 파이프 읽기 시 잔여 데이터 확인 없이 `ReadFile`을 동기식으로 호출하여 파이프 블로킹이 발생함.
+- **방지 원칙**:
+  1. **비대화형 플래그 3종 세트 필수 주입**: GUI 프로그램에서 7za 등 CLI 도구를 백그라운드로 호출할 때는 사용자의 stdin 입력을 요구하는 상황을 원천 차단하기 위해 반드시 **`-p-` (암호 프롬프트 비활성화), `-y` (모든 질의에 Yes 자동 응답), `-bd` (진행률 게이지 비활성화)** 플래그를 필수로 지정할 것.
+  2. **파이프 동기 블로킹 방어 (`PeekNamedPipe`)**: 프로세스 완료 감지 후 남은 출력을 비울 때 무조건적인 `ReadFile`을 호출하지 말고, 반드시 `PeekNamedPipe`로 읽을 수 있는 바이트(`bytesAvail > 0`)를 먼저 확인한 후 안전하게 읽어들여 스레드 동기 블로킹을 원천 차단할 것.
+
+### ⏱️ 외부 CLI 압축 진행률 파싱 시 전체 용량 기반 정밀 속도/ETA 산출 원칙
+- **실제 실수**:
+  - 7za의 stdout 진행률 퍼센트(0~100)를 그대로 `processedBytes = pct; totalBytes = 100;`으로 전달하여, UI 진행률 창에 "45 B / 100 B"라는 엉뚱한 용량이 출력되고 초당 전송 속도(`MB/s`)와 남은 시간(`ETA`)이 전혀 계산되지 않음.
+- **방지 원칙**:
+  1. 압축 시작 전 대상 원본 파일들의 실제 전체 크기(`totalBytes`)와 파일 개수를 사전 집계할 것.
+  2. CLI 백엔드가 퍼센트(`pct`)만 출력하는 경우, 실제 진행 바이트는 `totalBytes * pct / 100`으로 비례 환산하여 계산할 것.
+  3. 경과 시간(`msElapsed`) 대비 처리량으로 실시간 전송 속도(`speedBytesPerSec`)와 남은 시간(`remainingSeconds`)을 수학적으로 정밀 계산하여 진행률 대화상자에 전달함으로써 사용자에게 정확한 실시간 진행 정보를 제공할 것.

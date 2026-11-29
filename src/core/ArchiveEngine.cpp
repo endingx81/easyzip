@@ -156,13 +156,20 @@ namespace EasyZip
     {
         outFolderName.clear();
 
-        if (UnrarEngine::IsRarArchive(archivePath) || UnEggEngine::IsEggOrAlzArchive(archivePath))
+        if (UnrarEngine::IsRarArchive(archivePath) || 
+            UnEggEngine::IsEggOrAlzArchive(archivePath) ||
+            SevenZipEngine::IsSevenZipArchive(archivePath))
         {
             std::vector<ArchiveEntry> entries;
             std::wstring err;
-            bool ok = UnrarEngine::IsRarArchive(archivePath)
-                ? UnrarEngine::ReadEntries(archivePath, entries, err)
-                : UnEggEngine::ReadEntries(archivePath, entries, err);
+            bool ok = false;
+            if (UnrarEngine::IsRarArchive(archivePath))
+                ok = UnrarEngine::ReadEntries(archivePath, entries, err);
+            else if (UnEggEngine::IsEggOrAlzArchive(archivePath))
+                ok = UnEggEngine::ReadEntries(archivePath, entries, err);
+            else
+                ok = SevenZipEngine::ReadEntries(archivePath, entries, err);
+
             if (!ok) return false;
 
             std::unordered_set<std::wstring> topLevelRoots;
@@ -811,7 +818,37 @@ namespace EasyZip
             return false;
         }
 
-        // 1. Create temporary UTF-8 list file
+        // 1. Calculate total bytes and file count for accurate progress and speed/remaining time
+        uint64_t totalBytes = 0;
+        uint32_t totalFiles = 0;
+        std::vector<std::pair<std::wstring, std::wstring>> scanList;
+        for (const auto& src : sourcePaths)
+        {
+            if (PathHelper::FileExists(src))
+            {
+                WIN32_FILE_ATTRIBUTE_DATA fad;
+                if (GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &fad))
+                {
+                    totalBytes += (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+                }
+                totalFiles++;
+            }
+            else if (PathHelper::DirectoryExists(src))
+            {
+                CollectFilesRecursive(src, PathHelper::GetFileName(src), scanList);
+            }
+        }
+        for (const auto& item : scanList)
+        {
+            WIN32_FILE_ATTRIBUTE_DATA fad;
+            if (GetFileAttributesExW(item.first.c_str(), GetFileExInfoStandard, &fad))
+            {
+                totalBytes += (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+            }
+            totalFiles++;
+        }
+
+        // 2. Create temporary UTF-8 list file
         wchar_t tempPath[MAX_PATH] = { 0 };
         GetTempPathW(MAX_PATH, tempPath);
         wchar_t listFilePath[MAX_PATH] = { 0 };
@@ -832,7 +869,7 @@ namespace EasyZip
         }
         fclose(fp);
 
-        // 2. Build command line
+        // 3. Build command line
         std::wstring cmd = L"\"" + exe7za + L"\" a ";
         if (format == L"7z")
         {
@@ -854,8 +891,8 @@ namespace EasyZip
         // Compression level
         cmd += L"-mx" + std::to_wstring(level) + L" ";
 
-        // Multithreading and console I/O
-        cmd += L"-mmt=on -sccUTF-8 -scsUTF-8 -bsp1 -y ";
+        // Multithreading, console I/O, non-interactive, and progress stream
+        cmd += L"-mmt=on -sccUTF-8 -scsUTF-8 -bsp1 -y -bd ";
 
         // Split volume size
         if (splitSizeBytes > 0)
@@ -866,7 +903,7 @@ namespace EasyZip
         // Destination archive and list file
         cmd += L"\"" + destArchive + L"\" @\"" + listFilePath + L"\"";
 
-        // 3. Create pipe for stdout/stderr redirection
+        // 4. Create pipe for stdout/stderr redirection
         SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
         HANDLE hReadPipe = NULL;
         HANDLE hWritePipe = NULL;
@@ -910,11 +947,12 @@ namespace EasyZip
             return false;
         }
 
-        // 4. Read output asynchronously and check cancel
+        // 5. Read output asynchronously and calculate speed / remaining time
         char buffer[1024];
         std::string accumulated;
         DWORD bytesRead = 0;
         bool canceled = false;
+        auto startTime = std::chrono::steady_clock::now();
 
         while (true)
         {
@@ -944,10 +982,22 @@ namespace EasyZip
                             int pct = std::atoi(accumulated.substr(start, pctPos - start).c_str());
                             if (pct >= 0 && pct <= 100 && onProgress)
                             {
+                                uint64_t processedBytes = (totalBytes > 0) ? (totalBytes * pct / 100) : pct;
+                                auto now = std::chrono::steady_clock::now();
+                                double elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime).count() / 1000.0;
+                                double speed = (elapsed > 0.05 && processedBytes > 0) ? (processedBytes / elapsed) : 0.0;
+                                double remaining = (speed > 0.0 && totalBytes > processedBytes) ? ((totalBytes - processedBytes) / speed) : 0.0;
+
                                 ProgressInfo info;
-                                info.processedBytes = pct;
-                                info.totalBytes = 100;
-                                info.statusMessage = L"압축하는 중... " + std::to_wstring(pct) + L"%";
+                                info.processedBytes = processedBytes;
+                                info.totalBytes = totalBytes > 0 ? totalBytes : processedBytes;
+                                info.processedFiles = (totalFiles * pct) / 100;
+                                info.totalFiles = totalFiles > 0 ? totalFiles : 1;
+                                info.speedBytesPerSec = speed;
+                                info.remainingSeconds = remaining;
+                                info.statusMessage = L"압축하는 중... " + std::to_wstring(pct) + L"% (" +
+                                    PathHelper::FormatFileSize(processedBytes) + L" / " +
+                                    PathHelper::FormatFileSize(totalBytes) + L")";
                                 onProgress(info);
                             }
                         }

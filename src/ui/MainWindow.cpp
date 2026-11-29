@@ -842,7 +842,16 @@ namespace EasyZip
 
         if (ok)
         {
-            OpenArchive(opts.destArchivePath);
+            std::wstring openPath = opts.destArchivePath;
+            if (opts.splitSizeBytes > 0)
+            {
+                std::wstring vol1 = opts.destArchivePath + L".001";
+                if (PathHelper::FileExists(vol1))
+                {
+                    openPath = vol1;
+                }
+            }
+            OpenArchive(openPath);
         }
         else if (!progress.IsCanceled())
         {

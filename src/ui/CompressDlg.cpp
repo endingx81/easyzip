@@ -114,7 +114,8 @@ namespace EasyZip
             SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"10 MB (이메일)"));
             SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"100 MB"));
             SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"700 MB (CD)"));
-            SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"4.3 GB (DVD)"));
+            SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"4.7 GB (DVD)"));
+            SendMessageW(hSplit, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"8.5 GB (DVD DL)"));
             SendMessageW(hSplit, CB_SETCURSEL, 0, 0);
 
             // Threads
@@ -195,9 +196,10 @@ namespace EasyZip
                     10ULL * 1024 * 1024,      // 10 MB
                     100ULL * 1024 * 1024,     // 100 MB
                     700ULL * 1024 * 1024,     // 700 MB
-                    4300ULL * 1024 * 1024     // 4.3 GB
+                    4480ULL * 1024 * 1024,    // 4.7 GB (DVD)
+                    8140ULL * 1024 * 1024     // 8.5 GB (DVD DL)
                 };
-                pState->options->splitSizeBytes = (splitSel >= 0 && splitSel < 5) ? splitSizes[splitSel] : 0;
+                pState->options->splitSizeBytes = (splitSel >= 0 && splitSel < _countof(splitSizes)) ? splitSizes[splitSel] : 0;
 
                 wchar_t passBuf[128] = { 0 };
                 GetDlgItemTextW(hDlg, IDC_EDT_PASSWORD, passBuf, _countof(passBuf));

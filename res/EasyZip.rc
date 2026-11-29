@@ -125,7 +125,7 @@ BEGIN
     EDITTEXT        IDC_EDT_PASSWORD, 80, 118, 140, 14, ES_PASSWORD | ES_AUTOHSCROLL
 
     LTEXT           "분할 압축:", IDC_STATIC, 22, 144, 55, 12
-    COMBOBOX        IDC_CMB_SPLIT_SIZE, 80, 142, 90, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_CMB_SPLIT_SIZE, 80, 142, 95, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 
     LTEXT           "스레드 수:", IDC_STATIC, 185, 144, 45, 12
     COMBOBOX        IDC_CMB_THREADS, 235, 142, 105, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -206,8 +206,8 @@ END
 
 // Version Info
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,2,0,0
-PRODUCTVERSION  1,2,0,0
+FILEVERSION     1,2,1,0
+PRODUCTVERSION  1,2,1,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 #ifdef _DEBUG
 FILEFLAGS       VS_FF_DEBUG
@@ -224,12 +224,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
             VALUE "FileDescription",  "EasyZip High Performance Archiver"
-            VALUE "FileVersion",      "1.2.0.0"
+            VALUE "FileVersion",      "1.2.1.0"
             VALUE "InternalName",     "EasyZip"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr. All rights reserved."
             VALUE "OriginalFilename", "EasyZip.exe"
             VALUE "ProductName",      "EasyZip"
-            VALUE "ProductVersion",   "1.2.0.0"
+            VALUE "ProductVersion",   "1.2.1.0"
         END
     END
     BLOCK "VarFileInfo"

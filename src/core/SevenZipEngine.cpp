@@ -101,23 +101,28 @@ namespace EasyZip
             }
 
             DWORD bytesAvail = 0;
-            if (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
+            while (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
             {
                 if (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
                 {
                     buffer[bytesRead] = '\0';
                     outStdout.append(buffer, bytesRead);
                 }
+                else break;
             }
 
             DWORD waitRes = WaitForSingleObject(pi.hProcess, 30);
             if (waitRes == WAIT_OBJECT_0)
             {
-                // Read remaining output
-                while (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
+                // Read remaining output without blocking
+                while (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
                 {
-                    buffer[bytesRead] = '\0';
-                    outStdout.append(buffer, bytesRead);
+                    if (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
+                    {
+                        buffer[bytesRead] = '\0';
+                        outStdout.append(buffer, bytesRead);
+                    }
+                    else break;
                 }
                 break;
             }
@@ -152,12 +157,12 @@ namespace EasyZip
         std::string stdoutStr;
         DWORD exitCode = 0;
 
-        // Try listing without password first
-        std::wstring cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 \"" + archivePath + L"\"";
+        // Try listing without password first (-p- disables console prompt to avoid hanging)
+        std::wstring cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 -p- -y -bd \"" + archivePath + L"\"";
         Execute7zaCapture(cmd, stdoutStr, exitCode);
 
         // If password is required (encrypted headers or files)
-        if (exitCode != 0 || stdoutStr.find("Enter password") != std::string::npos || stdoutStr.find("Wrong password") != std::string::npos)
+        if (exitCode != 0 || stdoutStr.find("Enter password") != std::string::npos || stdoutStr.find("Wrong password") != std::string::npos || stdoutStr.find("Cannot open encrypted archive") != std::string::npos)
         {
             HWND hParent = hWndOwner ? hWndOwner : GetActiveWindow();
             if (!PasswordDlg::Prompt(hParent, archivePath, password))
@@ -167,7 +172,7 @@ namespace EasyZip
             }
 
             std::wstring passW = PathHelper::Utf8ToWide(password);
-            cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 -p\"" + passW + L"\" \"" + archivePath + L"\"";
+            cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 -p\"" + passW + L"\" -y -bd \"" + archivePath + L"\"";
             stdoutStr.clear();
             Execute7zaCapture(cmd, stdoutStr, exitCode);
         }
@@ -306,12 +311,12 @@ namespace EasyZip
         std::string password = defaultPassphrase;
         if (password.empty())
         {
-            // Test if password is required
+            // Test if password is required (-p- prevents hanging on stdin prompt)
             std::string testOut;
             DWORD testCode = 0;
-            std::wstring testCmd = L"\"" + exe7za + L"\" t -sccUTF-8 \"" + archivePath + L"\"";
+            std::wstring testCmd = L"\"" + exe7za + L"\" t -sccUTF-8 -p- -y -bd \"" + archivePath + L"\"";
             Execute7zaCapture(testCmd, testOut, testCode, isCanceled);
-            if (testCode != 0 || testOut.find("Enter password") != std::string::npos || testOut.find("Wrong password") != std::string::npos)
+            if (testCode != 0 || testOut.find("Enter password") != std::string::npos || testOut.find("Wrong password") != std::string::npos || testOut.find("Cannot open encrypted archive") != std::string::npos)
             {
                 HWND hParent = hWndOwner ? hWndOwner : GetActiveWindow();
                 if (!PasswordDlg::Prompt(hParent, archivePath, password))
@@ -322,8 +327,8 @@ namespace EasyZip
             }
         }
 
-        // Build command line: 7za.exe x -aoa -sccUTF-8 -bsp1 -o"destDir" "archivePath"
-        std::wstring cmd = L"\"" + exe7za + L"\" x -aoa -sccUTF-8 -bsp1 ";
+        // Build command line: 7za.exe x -aoa -sccUTF-8 -bsp1 -y -bd -o"destDir" "archivePath"
+        std::wstring cmd = L"\"" + exe7za + L"\" x -aoa -sccUTF-8 -bsp1 -y -bd ";
         if (!password.empty())
         {
             cmd += L"-p\"" + PathHelper::Utf8ToWide(password) + L"\" ";
@@ -478,7 +483,7 @@ namespace EasyZip
 
         std::string stdoutStr;
         DWORD exitCode = 0;
-        std::wstring cmd = L"\"" + exe7za + L"\" t -sccUTF-8 \"" + archivePath + L"\"";
+        std::wstring cmd = L"\"" + exe7za + L"\" t -sccUTF-8 -p- -y -bd \"" + archivePath + L"\"";
         Execute7zaCapture(cmd, stdoutStr, exitCode, isCanceled);
 
         if (exitCode != 0 && exitCode != 1)
