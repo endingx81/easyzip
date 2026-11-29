@@ -295,6 +295,9 @@ namespace EasyZip
     {
         if (!PathHelper::FileExists(archivePath)) return;
 
+        // 웹에서 다운로드된 압축 파일의 Zone.Identifier 자동 해제
+        PathHelper::UnblockFile(archivePath);
+
         m_currentArchivePath = archivePath;
         std::wstring err;
         m_archivePasswordUtf8.clear();

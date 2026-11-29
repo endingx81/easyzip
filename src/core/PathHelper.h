@@ -26,6 +26,7 @@ namespace EasyZip
         static bool FileExists(const std::wstring& path);
         static bool DirectoryExists(const std::wstring& path);
         static bool EnsureDirectoryExists(const std::wstring& path);
+        static bool UnblockFile(const std::wstring& filePath);
         
         static std::wstring GetUniqueDirectoryPath(const std::wstring& parentDir, const std::wstring& baseFolderName);
         static std::wstring GetUniqueFilePath(const std::wstring& parentDir, const std::wstring& baseName, const std::wstring& ext);

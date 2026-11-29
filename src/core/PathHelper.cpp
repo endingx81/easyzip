@@ -538,5 +538,17 @@ namespace EasyZip
         MultiByteToWideChar(codePage, 0, str.c_str(), -1, buf.data(), len);
         return std::wstring(buf.data());
     }
+
+    bool PathHelper::UnblockFile(const std::wstring& filePath)
+    {
+        if (filePath.empty()) return false;
+        std::wstring adsPath = filePath + L":Zone.Identifier";
+        DWORD attr = GetFileAttributesW(adsPath.c_str());
+        if (attr != INVALID_FILE_ATTRIBUTES)
+        {
+            return DeleteFileW(adsPath.c_str()) != FALSE;
+        }
+        return true;
+    }
 }
 

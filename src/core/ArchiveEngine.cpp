@@ -161,6 +161,9 @@ namespace EasyZip
     {
         outFolderName.clear();
 
+        // 웹에서 다운로드된 압축 파일의 인터넷 출처 차단 태그(Zone.Identifier) 자동 해제
+        PathHelper::UnblockFile(archivePath);
+
         if (UnrarEngine::IsRarArchive(archivePath) || 
             UnEggEngine::IsEggOrAlzArchive(archivePath) ||
             SevenZipEngine::IsSevenZipArchive(archivePath))
@@ -296,6 +299,13 @@ namespace EasyZip
         outEntries.clear();
         outErrorMessage.clear();
 
+        // 웹에서 다운로드된 압축 파일의 인터넷 출처 차단 태그(Zone.Identifier) 자동 해제
+        PathHelper::UnblockFile(archivePath);
+        for (const auto& vol : PathHelper::GetVolumeFiles(archivePath))
+        {
+            PathHelper::UnblockFile(vol);
+        }
+
         if (SevenZipEngine::IsSevenZipArchive(archivePath))
         {
             return SevenZipEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner, defaultPassphrase, outPassword);
@@ -415,6 +425,13 @@ namespace EasyZip
         const std::string& defaultPassphrase,
         const std::wstring& stripPrefix)
     {
+        // 웹에서 다운로드된 압축 파일의 인터넷 출처 차단 태그(Zone.Identifier) 자동 해제
+        PathHelper::UnblockFile(archivePath);
+        for (const auto& vol : PathHelper::GetVolumeFiles(archivePath))
+        {
+            PathHelper::UnblockFile(vol);
+        }
+
         if (UnrarEngine::IsRarArchive(archivePath))
         {
             return UnrarEngine::ExtractSelected(

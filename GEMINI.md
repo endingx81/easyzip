@@ -467,3 +467,13 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   1. `GetUniqueFilePath`에서 단일 파일 검사뿐 아니라 `target.z01`, `target.zip.001`, `target.7z.001`, `target.part1.rar` 등 아카이브 분할 볼륨이 1개라도 존재하는지 검사하는 `IsArchiveOrVolumesExist` 체계를 가동할 것.
   2. 분할 볼륨이 하나라도 감지되면 즉시 `target (1).zip`, `target (2).zip` 등으로 자동 채번하여 기존 분할 아카이브를 100% 안전하게 보존할 것.
 
+### 🌐 웹 다운로드 압축 파일의 Windows 다운로드 보안 차단 태그(`Zone.Identifier`) 자동 해제(Auto-Unblock) 원칙
+- **배경 및 원인**:
+  - 웹 브라우저(Edge, Chrome 등)나 메신저에서 다운로드한 압축 파일(`*.zip`, `*.7z` 등)에는 Windows가 NTFS 대체 데이터 스트림(ADS)인 `Zone.Identifier`(`ZoneId=3`, 인터넷 출처)를 부착함.
+  - 이로 인해 사용자가 탐색기에서 파일을 열려고 할 때마다 "파일 열기 - 보안 경고(게시자를 확인할 수 없습니다)" 팝업이 발생하여 사용자 경험을 심각하게 저해함.
+- **방지 및 구현 원칙**:
+  1. `PathHelper::UnblockFile`을 구현하여 대상 파일의 `filePath + L":Zone.Identifier"` ADS 존재 여부를 확인하고 `DeleteFileW`로 즉시 영구 삭제할 것.
+  2. 사용자가 EasyZip으로 압축 파일을 열거나(`MainWindow::OpenArchive`), 압축 풀기(`ArchiveEngine::ReadEntries`, `ExtractSelected`, `IsSingleFolderArchive` 등)를 수행하는 즉시, 대상 압축 파일 및 모든 분할 볼륨의 `Zone.Identifier`를 자동으로 해제할 것.
+  3. 이를 통해 사용자가 EasyZip으로 한 번만 열거나 풀면 해당 파일의 인터넷 다운로드 보안 경고창이 영구적으로 소멸되어 쾌적한 UX를 보장할 것.
+
+
