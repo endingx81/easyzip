@@ -49,7 +49,9 @@ namespace EasyZip
         // Checks if an archive contains only a single root folder (for Smart Extract)
         static bool IsSingleFolderArchive(
             const std::wstring& archivePath,
-            std::wstring& outFolderName);
+            std::wstring& outFolderName,
+            std::string* outPassword = nullptr,
+            const std::string& defaultPassphrase = "");
 
         // Reads metadata of all entries in the archive
         static bool ReadEntries(

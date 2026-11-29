@@ -753,7 +753,7 @@ namespace EasyZip
         if (targets.empty())
         {
             std::wstring singleFolder;
-            if (ArchiveEngine::IsSingleFolderArchive(m_currentArchivePath, singleFolder))
+            if (ArchiveEngine::IsSingleFolderArchive(m_currentArchivePath, singleFolder, &m_archivePasswordUtf8, m_archivePasswordUtf8))
             {
                 // 이미 최상위에 단일 폴더 1개만 있는 경우 -> 선택한 폴더에 바로 풀어 이중 폴더 방지
                 extractDestDir = targetDir;

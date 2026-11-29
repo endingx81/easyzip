@@ -97,7 +97,7 @@ namespace EasyZip
 
             // Levels combo
             HWND hLvl = GetDlgItem(hDlg, IDC_CMB_LEVEL);
-            SendMessageW(hLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"저장 (압축 안 함)"));
+            SendMessageW(hLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"무압축 (0)"));
             SendMessageW(hLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"가장 빠름 (1)"));
             SendMessageW(hLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"보통 (5)"));
             SendMessageW(hLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"최대 압축 (7)"));

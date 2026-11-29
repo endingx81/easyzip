@@ -56,10 +56,11 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
         std::wstring parentDir = PathHelper::GetDirectory(arc);
         std::wstring baseName = PathHelper::GetArchiveBaseName(arc);
 
+        std::string usedPassword;
         std::wstring targetDir;
         std::wstring openTarget;
         std::wstring singleFolder;
-        if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder))
+        if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder, &usedPassword))
         {
             // Already packed in a single root folder -> extract directly into parentDir
             targetDir = parentDir;
@@ -83,7 +84,7 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
             [&](const ProgressInfo& info) { progress.UpdateProgress(info); },
             [&]() { return progress.IsCanceled(); },
             &errMsg,
-            "",
+            usedPassword,
             progress.GetHwnd());
 
         progress.Close();

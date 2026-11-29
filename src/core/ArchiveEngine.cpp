@@ -152,7 +152,11 @@ namespace EasyZip
         return archive_read_open_filenames_w(a, volPtrs.data(), bufferSize);
     }
 
-    bool ArchiveEngine::IsSingleFolderArchive(const std::wstring& archivePath, std::wstring& outFolderName)
+    bool ArchiveEngine::IsSingleFolderArchive(
+        const std::wstring& archivePath,
+        std::wstring& outFolderName,
+        std::string* outPassword,
+        const std::string& defaultPassphrase)
     {
         outFolderName.clear();
 
@@ -168,7 +172,7 @@ namespace EasyZip
             else if (UnEggEngine::IsEggOrAlzArchive(archivePath))
                 ok = UnEggEngine::ReadEntries(archivePath, entries, err);
             else
-                ok = SevenZipEngine::ReadEntries(archivePath, entries, err);
+                ok = SevenZipEngine::ReadEntries(archivePath, entries, err, NULL, defaultPassphrase, outPassword);
 
             if (!ok) return false;
 
@@ -894,6 +898,13 @@ namespace EasyZip
         // Multithreading, console I/O, non-interactive, and progress stream
         cmd += L"-mmt=on -sccUTF-8 -scsUTF-8 -bsp1 -y -bd ";
 
+        // Set working directory to destination directory to avoid slow temp folder copying
+        std::wstring destDir = PathHelper::GetDirectory(destArchive);
+        if (!destDir.empty())
+        {
+            cmd += L"-w\"" + destDir + L"\" ";
+        }
+
         // Split volume size
         if (splitSizeBytes > 0)
         {
@@ -947,8 +958,8 @@ namespace EasyZip
             return false;
         }
 
-        // 5. Read output asynchronously and calculate speed / remaining time
-        char buffer[1024];
+        // 5. Read output asynchronously with non-blocking drain to prevent 7za freeze
+        char buffer[4096];
         std::string accumulated;
         DWORD bytesRead = 0;
         bool canceled = false;
@@ -964,8 +975,10 @@ namespace EasyZip
             }
 
             DWORD bytesAvail = 0;
-            if (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
+            bool hadData = false;
+            while (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
             {
+                hadData = true;
                 if (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
                 {
                     buffer[bytesRead] = '\0';
@@ -1003,14 +1016,14 @@ namespace EasyZip
                         }
                     }
 
-                    if (accumulated.size() > 4096)
+                    if (accumulated.size() > 8192)
                     {
-                        accumulated = accumulated.substr(accumulated.size() - 2048);
+                        accumulated = accumulated.substr(accumulated.size() - 4096);
                     }
                 }
             }
 
-            DWORD waitRes = WaitForSingleObject(pi.hProcess, 30);
+            DWORD waitRes = WaitForSingleObject(pi.hProcess, hadData ? 0 : 10);
             if (waitRes == WAIT_OBJECT_0)
             {
                 break;

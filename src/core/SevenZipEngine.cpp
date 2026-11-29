@@ -4,6 +4,7 @@
 #include <chrono>
 #include <sstream>
 #include <algorithm>
+#include <unordered_set>
 
 namespace EasyZip
 {
@@ -141,7 +142,9 @@ namespace EasyZip
         const std::wstring& archivePath,
         std::vector<ArchiveEntry>& outEntries,
         std::wstring& outErrorMessage,
-        HWND hWndOwner)
+        HWND hWndOwner,
+        const std::string& defaultPassphrase,
+        std::string* outPassword)
     {
         outEntries.clear();
         outErrorMessage.clear();
@@ -153,15 +156,25 @@ namespace EasyZip
             return false;
         }
 
-        std::string password;
+        std::string password = defaultPassphrase;
         std::string stdoutStr;
         DWORD exitCode = 0;
 
-        // Try listing without password first (-p- disables console prompt to avoid hanging)
-        std::wstring cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 -p- -y -bd \"" + archivePath + L"\"";
+        // Try listing with default passphrase if provided, else -p- (disables console prompt)
+        std::wstring passW = PathHelper::Utf8ToWide(password);
+        std::wstring cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 ";
+        if (!password.empty())
+        {
+            cmd += L"-p\"" + passW + L"\" ";
+        }
+        else
+        {
+            cmd += L"-p- ";
+        }
+        cmd += L"-y -bd \"" + archivePath + L"\"";
         Execute7zaCapture(cmd, stdoutStr, exitCode);
 
-        // If password is required (encrypted headers or files)
+        // If password is required (encrypted headers or files) and first try failed
         if (exitCode != 0 || stdoutStr.find("Enter password") != std::string::npos || stdoutStr.find("Wrong password") != std::string::npos || stdoutStr.find("Cannot open encrypted archive") != std::string::npos)
         {
             HWND hParent = hWndOwner ? hWndOwner : GetActiveWindow();
@@ -171,11 +184,13 @@ namespace EasyZip
                 return false;
             }
 
-            std::wstring passW = PathHelper::Utf8ToWide(password);
+            passW = PathHelper::Utf8ToWide(password);
             cmd = L"\"" + exe7za + L"\" l -slt -sccUTF-8 -p\"" + passW + L"\" -y -bd \"" + archivePath + L"\"";
             stdoutStr.clear();
             Execute7zaCapture(cmd, stdoutStr, exitCode);
         }
+
+        if (outPassword) *outPassword = password;
 
         if (exitCode != 0 && exitCode != 1)
         {
@@ -327,12 +342,57 @@ namespace EasyZip
             }
         }
 
-        // Build command line: 7za.exe x -aoa -sccUTF-8 -bsp1 -y -bd -o"destDir" "archivePath"
+        // Pre-calculate total expected uncompressed bytes and files for accurate progress & ETA
+        uint64_t totalBytes = 0;
+        uint32_t totalFiles = 0;
+        std::vector<ArchiveEntry> entries;
+        std::wstring dummyErr;
+        if (ReadEntries(archivePath, entries, dummyErr, hWndOwner, password))
+        {
+            if (targetPaths.empty())
+            {
+                for (const auto& e : entries)
+                {
+                    if (!e.isDirectory)
+                    {
+                        totalBytes += e.uncompressedSize;
+                        totalFiles++;
+                    }
+                }
+            }
+            else
+            {
+                std::unordered_set<std::wstring> targetSet(targetPaths.begin(), targetPaths.end());
+                for (const auto& e : entries)
+                {
+                    if (targetSet.count(e.fullPath) && !e.isDirectory)
+                    {
+                        totalBytes += e.uncompressedSize;
+                        totalFiles++;
+                    }
+                }
+            }
+        }
+        if (totalBytes == 0)
+        {
+            auto volumes = PathHelper::GetVolumeFiles(archivePath);
+            for (const auto& vol : volumes)
+            {
+                WIN32_FILE_ATTRIBUTE_DATA fad;
+                if (GetFileAttributesExW(vol.c_str(), GetFileExInfoStandard, &fad))
+                {
+                    totalBytes += (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+                }
+            }
+        }
+
+        // Build command line: 7za.exe x -aoa -sccUTF-8 -bsp1 -y -bd -w"destDir" -o"destDir" "archivePath"
         std::wstring cmd = L"\"" + exe7za + L"\" x -aoa -sccUTF-8 -bsp1 -y -bd ";
         if (!password.empty())
         {
             cmd += L"-p\"" + PathHelper::Utf8ToWide(password) + L"\" ";
         }
+        cmd += L"-w\"" + destDir + L"\" ";
         cmd += L"-o\"" + destDir + L"\" \"" + archivePath + L"\" ";
 
         std::wstring listFilePath;
@@ -389,10 +449,11 @@ namespace EasyZip
             return false;
         }
 
-        char buffer[1024];
+        char buffer[4096];
         std::string accumulated;
         DWORD bytesRead = 0;
         bool canceled = false;
+        auto startTime = std::chrono::steady_clock::now();
 
         while (true)
         {
@@ -404,8 +465,10 @@ namespace EasyZip
             }
 
             DWORD bytesAvail = 0;
-            if (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
+            bool hadData = false;
+            while (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
             {
+                hadData = true;
                 if (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
                 {
                     buffer[bytesRead] = '\0';
@@ -423,22 +486,39 @@ namespace EasyZip
                             if (pct >= 0 && pct <= 100 && onProgress)
                             {
                                 ProgressInfo info;
-                                info.processedBytes = pct;
-                                info.totalBytes = 100;
-                                info.statusMessage = L"추출하는 중... " + std::to_wstring(pct) + L"%";
+                                info.totalBytes = totalBytes;
+                                info.processedBytes = (totalBytes > 0) ? (totalBytes * pct / 100) : pct;
+                                info.totalFiles = totalFiles;
+                                info.processedFiles = (totalFiles > 0) ? (totalFiles * pct / 100) : 0;
+
+                                auto now = std::chrono::steady_clock::now();
+                                int64_t msElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime).count();
+                                if (msElapsed > 100 && info.processedBytes > 0)
+                                {
+                                    double speed = static_cast<double>(info.processedBytes) / (msElapsed / 1000.0);
+                                    info.speedBytesPerSec = speed;
+                                    if (speed > 0 && info.processedBytes < info.totalBytes)
+                                    {
+                                        info.remainingSeconds = static_cast<int>((info.totalBytes - info.processedBytes) / speed);
+                                    }
+                                }
+
+                                info.statusMessage = L"추출하는 중... " + std::to_wstring(pct) + L"% (" +
+                                    PathHelper::FormatFileSize(info.processedBytes) + L" / " +
+                                    PathHelper::FormatFileSize(info.totalBytes) + L")";
                                 onProgress(info);
                             }
                         }
                     }
 
-                    if (accumulated.size() > 4096)
+                    if (accumulated.size() > 8192)
                     {
-                        accumulated = accumulated.substr(accumulated.size() - 2048);
+                        accumulated = accumulated.substr(accumulated.size() - 4096);
                     }
                 }
             }
 
-            DWORD waitRes = WaitForSingleObject(pi.hProcess, 30);
+            DWORD waitRes = WaitForSingleObject(pi.hProcess, hadData ? 0 : 10);
             if (waitRes == WAIT_OBJECT_0) break;
         }
 
