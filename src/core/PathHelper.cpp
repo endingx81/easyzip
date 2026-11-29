@@ -407,6 +407,21 @@ namespace EasyZip
         }
     }
 
+    static bool IsArchiveOrVolumesExist(const std::wstring& parentDir, const std::wstring& baseName, const std::wstring& dotExt)
+    {
+        std::wstring target = PathHelper::Combine(parentDir, baseName + dotExt);
+        if (PathHelper::FileExists(target) || PathHelper::DirectoryExists(target)) return true;
+
+        // Check all common split volume patterns (.z01, .zip.001, .7z.001, .part1.rar, .001)
+        if (PathHelper::FileExists(PathHelper::Combine(parentDir, baseName + dotExt + L".001"))) return true;
+        if (PathHelper::FileExists(PathHelper::Combine(parentDir, baseName + L".z01"))) return true;
+        if (PathHelper::FileExists(PathHelper::Combine(parentDir, baseName + L".001"))) return true;
+        if (PathHelper::FileExists(PathHelper::Combine(parentDir, baseName + L".part1.rar"))) return true;
+        if (PathHelper::FileExists(PathHelper::Combine(parentDir, baseName + L".7z.001"))) return true;
+
+        return false;
+    }
+
     std::wstring PathHelper::GetUniqueFilePath(const std::wstring& parentDir, const std::wstring& baseName, const std::wstring& ext)
     {
         std::wstring dotExt = ext;
@@ -415,19 +430,18 @@ namespace EasyZip
             dotExt = L"." + dotExt;
         }
 
-        std::wstring target = Combine(parentDir, baseName + dotExt);
-        if (!FileExists(target) && !DirectoryExists(target))
+        if (!IsArchiveOrVolumesExist(parentDir, baseName, dotExt))
         {
-            return target;
+            return Combine(parentDir, baseName + dotExt);
         }
 
         int count = 1;
         while (true)
         {
-            std::wstring candidate = Combine(parentDir, baseName + L" (" + std::to_wstring(count) + L")" + dotExt);
-            if (!FileExists(candidate) && !DirectoryExists(candidate))
+            std::wstring candidateBase = baseName + L" (" + std::to_wstring(count) + L")";
+            if (!IsArchiveOrVolumesExist(parentDir, candidateBase, dotExt))
             {
-                return candidate;
+                return Combine(parentDir, candidateBase + dotExt);
             }
             count++;
         }

@@ -860,6 +860,10 @@ namespace EasyZip
                 {
                     openPath = vol1;
                 }
+                else
+                {
+                    openPath = opts.destArchivePath;
+                }
             }
             OpenArchive(openPath);
         }

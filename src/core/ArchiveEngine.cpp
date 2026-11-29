@@ -2,6 +2,7 @@
 #include "UnrarEngine.h"
 #include "SevenZipEngine.h"
 #include "UnEggEngine.h"
+#include "ZipSplitEngine.h"
 #include "PathHelper.h"
 #include "EncodingHelper.h"
 #include "PasswordDlg.h"
@@ -1070,8 +1071,21 @@ namespace EasyZip
         std::wstring* outErrorMessage,
         uint64_t splitSizeBytes)
     {
-        // If 7z format, or split volume is requested, delegate to 7za
-        if (format == L"7z" || splitSizeBytes > 0)
+        // 1. If split volume is requested for ZIP format, use native ZipSplitEngine (.z01, .z02, ..., .zip)
+        if (format == L"zip" && splitSizeBytes > 0)
+        {
+            return ZipSplitEngine::CompressSpannedZip(
+                sourcePaths,
+                destArchive,
+                level,
+                splitSizeBytes,
+                onProgress,
+                isCanceled,
+                outErrorMessage);
+        }
+
+        // 2. If 7z format, delegate to 7za
+        if (format == L"7z")
         {
             return CompressWith7za(
                 sourcePaths,
