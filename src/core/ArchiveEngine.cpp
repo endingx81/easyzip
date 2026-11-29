@@ -1,4 +1,7 @@
 #include "ArchiveEngine.h"
+#include "UnrarEngine.h"
+#include "SevenZipEngine.h"
+#include "UnEggEngine.h"
 #include "PathHelper.h"
 #include "EncodingHelper.h"
 #include "PasswordDlg.h"
@@ -153,6 +156,42 @@ namespace EasyZip
     {
         outFolderName.clear();
 
+        if (UnrarEngine::IsRarArchive(archivePath) || UnEggEngine::IsEggOrAlzArchive(archivePath))
+        {
+            std::vector<ArchiveEntry> entries;
+            std::wstring err;
+            bool ok = UnrarEngine::IsRarArchive(archivePath)
+                ? UnrarEngine::ReadEntries(archivePath, entries, err)
+                : UnEggEngine::ReadEntries(archivePath, entries, err);
+            if (!ok) return false;
+
+            std::unordered_set<std::wstring> topLevelRoots;
+            bool hasRootFiles = false;
+            for (const auto& e : entries)
+            {
+                std::wstring norm = e.fullPath;
+                while (!norm.empty() && norm.back() == L'\\') norm.pop_back();
+                if (norm.empty()) continue;
+                size_t slash = norm.find(L'\\');
+                if (slash == std::wstring::npos)
+                {
+                    if (e.isDirectory) topLevelRoots.insert(norm);
+                    else hasRootFiles = true;
+                }
+                else
+                {
+                    topLevelRoots.insert(norm.substr(0, slash));
+                }
+                if (hasRootFiles || topLevelRoots.size() > 1) return false;
+            }
+            if (!hasRootFiles && topLevelRoots.size() == 1)
+            {
+                outFolderName = *topLevelRoots.begin();
+                return true;
+            }
+            return false;
+        }
+
         struct archive* a = archive_read_new();
         if (!a) return false;
 
@@ -243,6 +282,16 @@ namespace EasyZip
         outEntries.clear();
         outErrorMessage.clear();
 
+        if (UnrarEngine::IsRarArchive(archivePath))
+        {
+            return UnrarEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner);
+        }
+
+        if (UnEggEngine::IsEggOrAlzArchive(archivePath))
+        {
+            return UnEggEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner);
+        }
+
         struct archive* a = archive_read_new();
         archive_read_support_filter_all(a);
         archive_read_support_format_all(a);
@@ -257,16 +306,23 @@ namespace EasyZip
         int r = OpenArchiveRead(a, archivePath, 1024 * 512);
         if (r != ARCHIVE_OK)
         {
+            archive_read_free(a);
+            if (SevenZipEngine::IsSevenZipArchive(archivePath))
+            {
+                return SevenZipEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner);
+            }
+
             const char* err = archive_error_string(a);
             outErrorMessage = err ? PathHelper::Utf8ToWide(err) : L"아카이브를 열 수 없습니다.";
-            archive_read_free(a);
             return false;
         }
 
         UINT cpId = EncodingHelper::NameToCodepage(ResolveCodepage(codepage));
         struct archive_entry* entry = nullptr;
-        while (archive_read_next_header(a, &entry) == ARCHIVE_OK)
+        bool readHeaderOk = false;
+        while ((r = archive_read_next_header(a, &entry)) == ARCHIVE_OK)
         {
+            readHeaderOk = true;
             std::wstring rawPath = GetEntryPath(entry, cpId);
             if (rawPath.empty()) continue;
 
@@ -304,6 +360,13 @@ namespace EasyZip
         }
 
         archive_read_free(a);
+
+        // If no entries read and there was an error, try SevenZipEngine
+        if (!readHeaderOk && r != ARCHIVE_EOF && SevenZipEngine::IsSevenZipArchive(archivePath))
+        {
+            return SevenZipEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner);
+        }
+
         return true;
     }
 
@@ -333,6 +396,53 @@ namespace EasyZip
         const std::string& defaultPassphrase,
         const std::wstring& stripPrefix)
     {
+        if (UnrarEngine::IsRarArchive(archivePath))
+        {
+            return UnrarEngine::ExtractSelected(
+                archivePath,
+                destDir,
+                targetPaths,
+                onProgress,
+                isCanceled,
+                outErrorMessage,
+                hWndOwner,
+                defaultPassphrase,
+                stripPrefix);
+        }
+
+        if (UnEggEngine::IsEggOrAlzArchive(archivePath))
+        {
+            return UnEggEngine::ExtractSelected(
+                archivePath,
+                destDir,
+                targetPaths,
+                onProgress,
+                isCanceled,
+                outErrorMessage,
+                hWndOwner,
+                defaultPassphrase,
+                stripPrefix);
+        }
+
+        if (SevenZipEngine::IsSevenZipArchive(archivePath))
+        {
+            std::wstring ext = PathHelper::GetExtension(archivePath);
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
+            if (ext == L".001" || !defaultPassphrase.empty())
+            {
+                return SevenZipEngine::ExtractSelected(
+                    archivePath,
+                    destDir,
+                    targetPaths,
+                    onProgress,
+                    isCanceled,
+                    outErrorMessage,
+                    hWndOwner,
+                    defaultPassphrase,
+                    stripPrefix);
+            }
+        }
+
         PathHelper::EnsureDirectoryExists(destDir);
 
         ArchivePasswordContext pwdCtx;
@@ -412,12 +522,26 @@ namespace EasyZip
 
         if (OpenArchiveRead(a, archivePath, 1024 * 1024) != ARCHIVE_OK)
         {
+            archive_read_free(a);
+            if (SevenZipEngine::IsSevenZipArchive(archivePath))
+            {
+                return SevenZipEngine::ExtractSelected(
+                    archivePath,
+                    destDir,
+                    targetPaths,
+                    onProgress,
+                    isCanceled,
+                    outErrorMessage,
+                    hWndOwner,
+                    defaultPassphrase,
+                    stripPrefix);
+            }
+
             if (outErrorMessage)
             {
                 const char* err = archive_error_string(a);
                 *outErrorMessage = err ? PathHelper::Utf8ToWide(err) : L"아카이브를 열 수 없습니다.";
             }
-            archive_read_free(a);
             return false;
         }
 
@@ -653,6 +777,223 @@ namespace EasyZip
         FindClose(hFind);
     }
 
+    static std::wstring Find7zaPath()
+    {
+        std::wstring exeDir = PathHelper::GetExeDirectory();
+        std::vector<std::wstring> candidates = {
+            PathHelper::Combine(exeDir, L"7za.exe"),
+            PathHelper::Combine(exeDir, L"tools\\7za.exe"),
+            PathHelper::Combine(exeDir, L"..\\third_party\\tools\\x64\\7za.exe"),
+            L"D:\\coding\\visualstudio\\easyzip\\third_party\\tools\\x64\\7za.exe"
+        };
+        for (const auto& path : candidates)
+        {
+            if (PathHelper::FileExists(path)) return path;
+        }
+        return L"";
+    }
+
+    static bool CompressWith7za(
+        const std::vector<std::wstring>& sourcePaths,
+        const std::wstring& destArchive,
+        const std::wstring& format,
+        int level,
+        const std::wstring& password,
+        uint64_t splitSizeBytes,
+        ProgressCallback onProgress,
+        CancelCallback isCanceled,
+        std::wstring* outErrorMessage)
+    {
+        std::wstring exe7za = Find7zaPath();
+        if (exe7za.empty())
+        {
+            if (outErrorMessage) *outErrorMessage = L"7-Zip 엔진(7za.exe)을 찾을 수 없습니다.";
+            return false;
+        }
+
+        // 1. Create temporary UTF-8 list file
+        wchar_t tempPath[MAX_PATH] = { 0 };
+        GetTempPathW(MAX_PATH, tempPath);
+        wchar_t listFilePath[MAX_PATH] = { 0 };
+        GetTempFileNameW(tempPath, L"ez7", 0, listFilePath);
+
+        FILE* fp = nullptr;
+        _wfopen_s(&fp, listFilePath, L"wb");
+        if (!fp)
+        {
+            if (outErrorMessage) *outErrorMessage = L"임시 작업 파일을 생성할 수 없습니다.";
+            return false;
+        }
+
+        for (const auto& src : sourcePaths)
+        {
+            std::string u8 = PathHelper::WideToUtf8(src) + "\n";
+            fwrite(u8.data(), 1, u8.size(), fp);
+        }
+        fclose(fp);
+
+        // 2. Build command line
+        std::wstring cmd = L"\"" + exe7za + L"\" a ";
+        if (format == L"7z")
+        {
+            cmd += L"-t7z ";
+            if (!password.empty())
+            {
+                cmd += L"-p\"" + password + L"\" -mhe=on ";
+            }
+        }
+        else
+        {
+            cmd += L"-tzip ";
+            if (!password.empty())
+            {
+                cmd += L"-p\"" + password + L"\" ";
+            }
+        }
+
+        // Compression level
+        cmd += L"-mx" + std::to_wstring(level) + L" ";
+
+        // Multithreading and console I/O
+        cmd += L"-mmt=on -sccUTF-8 -scsUTF-8 -bsp1 -y ";
+
+        // Split volume size
+        if (splitSizeBytes > 0)
+        {
+            cmd += L"-v" + std::to_wstring(splitSizeBytes) + L"b ";
+        }
+
+        // Destination archive and list file
+        cmd += L"\"" + destArchive + L"\" @\"" + listFilePath + L"\"";
+
+        // 3. Create pipe for stdout/stderr redirection
+        SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+        HANDLE hReadPipe = NULL;
+        HANDLE hWritePipe = NULL;
+        if (!CreatePipe(&hReadPipe, &hWritePipe, &sa, 0))
+        {
+            DeleteFileW(listFilePath);
+            if (outErrorMessage) *outErrorMessage = L"파이프를 생성할 수 없습니다.";
+            return false;
+        }
+        SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
+
+        STARTUPINFOW si = { sizeof(si) };
+        si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        si.hStdOutput = hWritePipe;
+        si.hStdError = hWritePipe;
+
+        PROCESS_INFORMATION pi = { 0 };
+        std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+        cmdBuf.push_back(L'\0');
+
+        BOOL success = CreateProcessW(
+            NULL,
+            cmdBuf.data(),
+            NULL,
+            NULL,
+            TRUE,
+            CREATE_NO_WINDOW,
+            NULL,
+            NULL,
+            &si,
+            &pi);
+
+        CloseHandle(hWritePipe);
+
+        if (!success)
+        {
+            CloseHandle(hReadPipe);
+            DeleteFileW(listFilePath);
+            if (outErrorMessage) *outErrorMessage = L"7-Zip 프로세스를 실행하지 못했습니다.";
+            return false;
+        }
+
+        // 4. Read output asynchronously and check cancel
+        char buffer[1024];
+        std::string accumulated;
+        DWORD bytesRead = 0;
+        bool canceled = false;
+
+        while (true)
+        {
+            if (isCanceled && isCanceled())
+            {
+                canceled = true;
+                TerminateProcess(pi.hProcess, 1);
+                break;
+            }
+
+            DWORD bytesAvail = 0;
+            if (PeekNamedPipe(hReadPipe, NULL, 0, NULL, &bytesAvail, NULL) && bytesAvail > 0)
+            {
+                if (ReadFile(hReadPipe, buffer, sizeof(buffer) - 1, &bytesRead, NULL) && bytesRead > 0)
+                {
+                    buffer[bytesRead] = '\0';
+                    accumulated += buffer;
+
+                    size_t pctPos = accumulated.rfind('%');
+                    if (pctPos != std::string::npos && pctPos > 0)
+                    {
+                        size_t start = pctPos - 1;
+                        while (start > 0 && isdigit(static_cast<unsigned char>(accumulated[start]))) start--;
+                        if (!isdigit(static_cast<unsigned char>(accumulated[start]))) start++;
+                        if (start < pctPos)
+                        {
+                            int pct = std::atoi(accumulated.substr(start, pctPos - start).c_str());
+                            if (pct >= 0 && pct <= 100 && onProgress)
+                            {
+                                ProgressInfo info;
+                                info.processedBytes = pct;
+                                info.totalBytes = 100;
+                                info.statusMessage = L"압축하는 중... " + std::to_wstring(pct) + L"%";
+                                onProgress(info);
+                            }
+                        }
+                    }
+
+                    if (accumulated.size() > 4096)
+                    {
+                        accumulated = accumulated.substr(accumulated.size() - 2048);
+                    }
+                }
+            }
+
+            DWORD waitRes = WaitForSingleObject(pi.hProcess, 30);
+            if (waitRes == WAIT_OBJECT_0)
+            {
+                break;
+            }
+        }
+
+        DWORD exitCode = 0;
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        CloseHandle(hReadPipe);
+        DeleteFileW(listFilePath);
+
+        if (canceled)
+        {
+            DeleteFileW(destArchive.c_str());
+            if (outErrorMessage) *outErrorMessage = L"사용자에 의해 작업이 취소되었습니다.";
+            return false;
+        }
+
+        if (exitCode != 0 && exitCode != 1)
+        {
+            DeleteFileW(destArchive.c_str());
+            if (outErrorMessage)
+            {
+                *outErrorMessage = L"7-Zip 압축 실패 (종료 코드: " + std::to_wstring(exitCode) + L")";
+            }
+            return false;
+        }
+
+        return true;
+    }
+
     bool ArchiveEngine::Compress(
         const std::vector<std::wstring>& sourcePaths,
         const std::wstring& destArchive,
@@ -661,8 +1002,23 @@ namespace EasyZip
         const std::wstring& password,
         ProgressCallback onProgress,
         CancelCallback isCanceled,
-        std::wstring* outErrorMessage)
+        std::wstring* outErrorMessage,
+        uint64_t splitSizeBytes)
     {
+        // If 7z format, or split volume is requested, delegate to 7za
+        if (format == L"7z" || splitSizeBytes > 0)
+        {
+            return CompressWith7za(
+                sourcePaths,
+                destArchive,
+                format,
+                level,
+                password,
+                splitSizeBytes,
+                onProgress,
+                isCanceled,
+                outErrorMessage);
+        }
         PathHelper::EnsureDirectoryExists(PathHelper::GetDirectory(destArchive));
 
         std::vector<std::pair<std::wstring, std::wstring>> filesToPack;
@@ -873,6 +1229,16 @@ namespace EasyZip
         const std::string& codepage,
         HWND hWndOwner)
     {
+        if (UnrarEngine::IsRarArchive(archivePath))
+        {
+            return UnrarEngine::TestArchive(archivePath, onProgress, isCanceled, outErrorMessage, hWndOwner);
+        }
+
+        if (UnEggEngine::IsEggOrAlzArchive(archivePath))
+        {
+            return UnEggEngine::TestArchive(archivePath, onProgress, isCanceled, outErrorMessage, hWndOwner);
+        }
+
         struct archive* a = archive_read_new();
         archive_read_support_filter_all(a);
         archive_read_support_format_all(a);

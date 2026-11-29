@@ -102,7 +102,10 @@ copy /y "$(ProjectDir)res\EasyZip.ico" "$(OutDir)" &gt;nul</Command>
     </Link>
     <PostBuildEvent>
       <Command>copy /y "$(ProjectDir)third_party\libarchive\bin\archive.dll" "$(OutDir)archive.dll" &gt;nul
-copy /y "$(ProjectDir)res\EasyZip.ico" "$(OutDir)" &gt;nul</Command>
+copy /y "$(ProjectDir)res\EasyZip.ico" "$(OutDir)" &gt;nul
+copy /y "$(ProjectDir)third_party\tools\x64\7za.exe" "$(OutDir)7za.exe" &gt;nul
+copy /y "$(ProjectDir)third_party\unrar\Binary\x64\UnRAR64.dll" "$(OutDir)UnRAR64.dll" &gt;nul
+copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" &gt;nul</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -113,6 +116,9 @@ copy /y "$(ProjectDir)res\EasyZip.ico" "$(OutDir)" &gt;nul</Command>
     <ClInclude Include="src\core\EncodingHelper.h" />
     <ClInclude Include="src\core\FileAssociation.h" />
     <ClInclude Include="src\core\PathHelper.h" />
+    <ClInclude Include="src\core\SevenZipEngine.h" />
+    <ClInclude Include="src\core\UnEggEngine.h" />
+    <ClInclude Include="src\core\UnrarEngine.h" />
     <ClInclude Include="src\ui\CompressDlg.h" />
     <ClInclude Include="src\ui\MainWindow.h" />
     <ClInclude Include="src\ui\OleDropSource.h" />
@@ -128,6 +134,9 @@ copy /y "$(ProjectDir)res\EasyZip.ico" "$(OutDir)" &gt;nul</Command>
     <ClCompile Include="src\core\EncodingHelper.cpp" />
     <ClCompile Include="src\core\FileAssociation.cpp" />
     <ClCompile Include="src\core\PathHelper.cpp" />
+    <ClCompile Include="src\core\SevenZipEngine.cpp" />
+    <ClCompile Include="src\core\UnEggEngine.cpp" />
+    <ClCompile Include="src\core\UnrarEngine.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\ui\CompressDlg.cpp" />
     <ClCompile Include="src\ui\MainWindow.cpp" />

@@ -835,7 +835,8 @@ namespace EasyZip
             opts.password,
             [&](const ProgressInfo& info) { progress.UpdateProgress(info); },
             [&]() { return progress.IsCanceled(); },
-            &errMsg);
+            &errMsg,
+            opts.splitSizeBytes);
 
         progress.Close();
 

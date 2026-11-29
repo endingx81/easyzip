@@ -14,6 +14,7 @@ namespace EasyZip
         int level = 5;
         std::wstring password;
         int threads = 0;
+        uint64_t splitSizeBytes = 0;
     };
 
     class CompressDlg

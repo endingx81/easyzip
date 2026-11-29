@@ -360,8 +360,16 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   4. **exe 및 특수 파일 드롭을 위한 `CFSTR_PREFERREDDROPEFFECT` 등록 및 `DROPEFFECT_LINK` 허용**: Windows 탐색기는 실행 파일(`.exe`) 등을 수락할 때 바로 가기(`DROPEFFECT_LINK`)를 고려하거나 셸 권장 효과를 검사함. `DoDragDrop`에 `DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK`를 모두 개방하고, `OleDataObject`에 `CFSTR_PREFERREDDROPEFFECT`(`DROPEFFECT_COPY`)를 등록하여 탐색기가 실행 파일(`.exe`)을 포함한 모든 파일을 안전하게 복사(`COPY`)하도록 보장할 것.
   5. **암호 파일 드래그 시 마우스 캡처 풀림 방지 및 암호 사전 캐싱**: 마우스 드래그 제스처 도중에 모달 창이 뜨면 마우스 버튼 상태가 풀려 드래그가 깨짐. 암호가 걸린 아카이브를 열 때(`OpenArchive`) 암호를 미리 입력받아 `m_archivePasswordUtf8`에 보관하고, 드래그 시 캐시된 암호로 대화상자 없이 즉시 추출하여 마우스 캡처를 온전히 유지할 것.
 
-### 🔒 7z 압축 생성 시 엔진 암호화 미지원 제약 및 UI 방어 원칙
-- **실제 사실 및 제약**: `libarchive` 엔진은 암호화된 7z의 **읽기/해제(Read)**는 완벽히 지원하지만, **쓰기(Write) 엔진은 구조상 암호화 기능이 미구현**되어 있음.
-- **방지 원칙**:
-  1. 압축 대화상자(`CompressDlg`)에서 사용자가 `7z` 형식을 선택하면 비밀번호 입력 필드를 비활성화(`EnableWindow(FALSE)`)하고, 암호 압축이 필요한 경우 표준 ZIP 형식을 선택하도록 명확히 안내할 것.
-  2. 일반 사용자에게 불필요하거나 혼란을 주는 포맷(TAR 등)은 압축 생성 콤보박스에서 과감히 배제하여 UI를 직관적으로 정돈할 것.
+### 🔐 다중 포맷(7z, RAR, 001, ALZ, EGG) 암호화 압축 및 해제 엔진 아키텍처 원칙
+- **배경 및 포맷별 기술적 제약**:
+  1. **RAR 포맷의 독점성**: RAR 압축 생성(Write) 알고리즘은 WinRAR 본사(Alexander Roshal)의 독점 비공개 규격이므로 전 세계 모든 서드파티(반디집, 7-Zip, 알집 등)에서 신규 압축 생성이 불가능함. 반면 해제(Read)는 Alexander Roshal이 공식 무료 배포하는 `UnRAR64.dll`을 동적 로딩하여 최신 RAR5 AES-256 암호 해제까지 100% 지원해야 함.
+  2. **7z 포맷 암호화 및 001 분할 볼륨**: `libarchive`는 7z 암호화 쓰기 및 분할 볼륨 생성을 지원하지 않음. 따라서 7-Zip 공식의 경량 바이너리(`7za.exe`)를 번들링하여 AES-256 암호화 압축(`-p -mhe=on`), 001 볼륨 분할(`-v`), 7z 암호 해제 및 001 분할 해제를 전담하도록 구현해야 함.
+  3. **ALZ / EGG 포맷**: 이스트소프트 전용 규격이므로 이스트소프트 공식 `UnEGG64.dll`을 연동하여 암호 해제 및 압축 해제를 전담 처리해야 함.
+- **방지 및 구현 원칙**:
+  1. **다중 엔진 하이브리드 라우팅**:
+     - ZIP 아카이브: EasyZip 자체 고속 `libarchive` 엔진으로 ZipCrypto / AES-256 암호화 압축 및 해제.
+     - 7z 및 001 분할 아카이브: `SevenZipEngine`(`7za.exe`)을 통해 헤더 암호화(`-mhe=on`), AES-256 암호 압축, 분할 볼륨 압축 및 연속 해제.
+     - RAR 아카이브: `UnrarEngine`(`UnRAR64.dll`)을 통해 최신 WinRAR 5.x RAR5 AES-256 암호 아카이브 해제 100% 완벽 지원.
+     - ALZ / EGG 아카이브: `UnEggEngine`(`UnEGG64.dll`)을 통해 파일 목록 파싱 및 암호 해제 100% 지원.
+  2. **배포 패키징 시 모듈 일체 번들링 원칙**:
+     - `bin\Release` 및 `dist\EasyZip` 스테이징 폴더에 `EasyZip.exe`, `EasyZipShell.dll`, `archive.dll`, `7za.exe`, `UnRAR64.dll`, `UnEGG64.dll`, `EasyZip.ico` 등 런타임 종속 모듈 7개를 모두 동봉하여 `easyinstall.exe` 단일 설치 파일(`EasyZipSetup.exe`) 및 `EasyZipSetup.zip`으로 원스톱 배포할 것.

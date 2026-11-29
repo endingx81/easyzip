@@ -88,13 +88,12 @@ namespace EasyZip
             if (pState->options->format == L"7z")
             {
                 SendMessageW(hFmt, CB_SETCURSEL, 1, 0);
-                EnableWindow(GetDlgItem(hDlg, IDC_EDT_PASSWORD), FALSE);
             }
             else
             {
                 SendMessageW(hFmt, CB_SETCURSEL, 0, 0);
-                EnableWindow(GetDlgItem(hDlg, IDC_EDT_PASSWORD), TRUE);
             }
+            EnableWindow(GetDlgItem(hDlg, IDC_EDT_PASSWORD), TRUE);
 
             // Levels combo
             HWND hLvl = GetDlgItem(hDlg, IDC_CMB_LEVEL);
@@ -167,20 +166,6 @@ namespace EasyZip
                     std::wstring dir = PathHelper::GetDirectory(current);
                     std::wstring updated = PathHelper::Combine(dir, base + ext);
                     SetDlgItemTextW(hDlg, IDC_EDT_DEST_PATH, updated.c_str());
-
-                    // 7z format does not support write encryption in libarchive -> disable password
-                    bool isZip = (sel == 0);
-                    EnableWindow(GetDlgItem(hDlg, IDC_EDT_PASSWORD), isZip);
-                    if (!isZip)
-                    {
-                        wchar_t curPass[128] = { 0 };
-                        GetDlgItemTextW(hDlg, IDC_EDT_PASSWORD, curPass, _countof(curPass));
-                        if (wcslen(curPass) > 0)
-                        {
-                            MessageBoxW(hDlg, L"7z 형식은 압축 라이브러리 엔진 제약으로 암호화 생성을 지원하지 않습니다.\n암호 압축이 필요한 경우 ZIP 형식을 선택해 주세요.", L"알림", MB_ICONINFORMATION);
-                            SetDlgItemTextW(hDlg, IDC_EDT_PASSWORD, L"");
-                        }
-                    }
                 }
                 return TRUE;
 
@@ -204,16 +189,19 @@ namespace EasyZip
                 int lvls[] = { 0, 1, 5, 7, 9 };
                 pState->options->level = (lvlSel >= 0 && lvlSel < 5) ? lvls[lvlSel] : 5;
 
+                int splitSel = static_cast<int>(SendDlgItemMessageW(hDlg, IDC_CMB_SPLIT_SIZE, CB_GETCURSEL, 0, 0));
+                uint64_t splitSizes[] = {
+                    0,
+                    10ULL * 1024 * 1024,      // 10 MB
+                    100ULL * 1024 * 1024,     // 100 MB
+                    700ULL * 1024 * 1024,     // 700 MB
+                    4300ULL * 1024 * 1024     // 4.3 GB
+                };
+                pState->options->splitSizeBytes = (splitSel >= 0 && splitSel < 5) ? splitSizes[splitSel] : 0;
+
                 wchar_t passBuf[128] = { 0 };
                 GetDlgItemTextW(hDlg, IDC_EDT_PASSWORD, passBuf, _countof(passBuf));
                 pState->options->password = passBuf;
-
-                if (pState->options->format == L"7z" && !pState->options->password.empty())
-                {
-                    MessageBoxW(hDlg, L"7z 형식은 암호화를 지원하지 않습니다.\n암호 압축이 필요한 경우 ZIP 형식을 선택해 주세요.", L"알림", MB_ICONWARNING);
-                    SetFocus(GetDlgItem(hDlg, IDC_CMB_FORMAT));
-                    return TRUE;
-                }
 
                 pState->confirmed = true;
                 EndDialog(hDlg, IDOK);

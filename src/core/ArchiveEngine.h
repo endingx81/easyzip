@@ -92,7 +92,8 @@ namespace EasyZip
             const std::wstring& password = L"",
             ProgressCallback onProgress = nullptr,
             CancelCallback isCanceled = nullptr,
-            std::wstring* outErrorMessage = nullptr);
+            std::wstring* outErrorMessage = nullptr,
+            uint64_t splitSizeBytes = 0);
 
         // Tests archive integrity
         static bool TestArchive(
