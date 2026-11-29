@@ -288,10 +288,17 @@ namespace EasyZip
         std::vector<ArchiveEntry>& outEntries,
         std::wstring& outErrorMessage,
         const std::string& codepage,
-        HWND hWndOwner)
+        HWND hWndOwner,
+        std::string* outPassword,
+        const std::string& defaultPassphrase)
     {
         outEntries.clear();
         outErrorMessage.clear();
+
+        if (SevenZipEngine::IsSevenZipArchive(archivePath))
+        {
+            return SevenZipEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner, defaultPassphrase, outPassword);
+        }
 
         if (UnrarEngine::IsRarArchive(archivePath))
         {
@@ -437,21 +444,16 @@ namespace EasyZip
 
         if (SevenZipEngine::IsSevenZipArchive(archivePath))
         {
-            std::wstring ext = PathHelper::GetExtension(archivePath);
-            std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-            if (ext == L".001" || !defaultPassphrase.empty())
-            {
-                return SevenZipEngine::ExtractSelected(
-                    archivePath,
-                    destDir,
-                    targetPaths,
-                    onProgress,
-                    isCanceled,
-                    outErrorMessage,
-                    hWndOwner,
-                    defaultPassphrase,
-                    stripPrefix);
-            }
+            return SevenZipEngine::ExtractSelected(
+                archivePath,
+                destDir,
+                targetPaths,
+                onProgress,
+                isCanceled,
+                outErrorMessage,
+                hWndOwner,
+                defaultPassphrase,
+                stripPrefix);
         }
 
         PathHelper::EnsureDirectoryExists(destDir);

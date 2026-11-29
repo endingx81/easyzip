@@ -165,7 +165,7 @@ namespace EasyZip
                     GetDlgItemTextW(hDlg, IDC_EDT_DEST_PATH, current, _countof(current));
                     std::wstring base = PathHelper::GetFileNameWithoutExtension(current);
                     std::wstring dir = PathHelper::GetDirectory(current);
-                    std::wstring updated = PathHelper::Combine(dir, base + ext);
+                    std::wstring updated = PathHelper::GetUniqueFilePath(dir, base, ext);
                     SetDlgItemTextW(hDlg, IDC_EDT_DEST_PATH, updated.c_str());
                 }
                 return TRUE;
@@ -181,7 +181,13 @@ namespace EasyZip
                     MessageBoxW(hDlg, L"저장 파일명을 입력해 주세요.", L"알림", MB_ICONWARNING);
                     return TRUE;
                 }
-                pState->options->destArchivePath = pathBuf;
+                
+                // If destination archive already exists, automatically generate unique name with (1), (2)...
+                std::wstring destDir = PathHelper::GetDirectory(pathBuf);
+                std::wstring destBase = PathHelper::GetFileNameWithoutExtension(pathBuf);
+                std::wstring destExt = PathHelper::GetExtension(pathBuf);
+                std::wstring finalPath = PathHelper::GetUniqueFilePath(destDir, destBase, destExt);
+                pState->options->destArchivePath = finalPath;
 
                 int fmtSel = static_cast<int>(SendDlgItemMessageW(hDlg, IDC_CMB_FORMAT, CB_GETCURSEL, 0, 0));
                 pState->options->format = (fmtSel == 1) ? L"7z" : L"zip";

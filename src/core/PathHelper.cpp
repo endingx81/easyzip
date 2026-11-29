@@ -395,7 +395,7 @@ namespace EasyZip
             return target;
         }
 
-        int count = 2;
+        int count = 1;
         while (true)
         {
             std::wstring candidate = Combine(parentDir, baseFolderName + L" (" + std::to_wstring(count) + L")");
@@ -421,7 +421,7 @@ namespace EasyZip
             return target;
         }
 
-        int count = 2;
+        int count = 1;
         while (true)
         {
             std::wstring candidate = Combine(parentDir, baseName + L" (" + std::to_wstring(count) + L")" + dotExt);

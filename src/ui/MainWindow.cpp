@@ -297,7 +297,8 @@ namespace EasyZip
 
         m_currentArchivePath = archivePath;
         std::wstring err;
-        if (!ArchiveEngine::ReadEntries(archivePath, m_entries, err, m_currentCodepage, m_hWnd))
+        m_archivePasswordUtf8.clear();
+        if (!ArchiveEngine::ReadEntries(archivePath, m_entries, err, m_currentCodepage, m_hWnd, &m_archivePasswordUtf8))
         {
             MessageBoxW(m_hWnd, (L"압축 파일을 열 수 없습니다:\n" + err).c_str(), L"오류", MB_ICONERROR);
             return;
@@ -307,8 +308,7 @@ namespace EasyZip
         std::wstring title = PathHelper::GetFileName(archivePath) + L" - EasyZip";
         SetWindowTextW(m_hWnd, title.c_str());
 
-        // Check if any entries are encrypted and prompt user early
-        m_archivePasswordUtf8.clear();
+        // Check if any entries are encrypted and prompt user early if not already prompted
         bool hasEncrypted = false;
         for (const auto& e : m_entries)
         {
@@ -318,7 +318,7 @@ namespace EasyZip
                 break;
             }
         }
-        if (hasEncrypted)
+        if (hasEncrypted && m_archivePasswordUtf8.empty())
         {
             PasswordDlg::Prompt(m_hWnd, m_currentArchivePath, m_archivePasswordUtf8);
         }
@@ -755,9 +755,19 @@ namespace EasyZip
             std::wstring singleFolder;
             if (ArchiveEngine::IsSingleFolderArchive(m_currentArchivePath, singleFolder, &m_archivePasswordUtf8, m_archivePasswordUtf8))
             {
-                // 이미 최상위에 단일 폴더 1개만 있는 경우 -> 선택한 폴더에 바로 풀어 이중 폴더 방지
-                extractDestDir = targetDir;
-                openTargetDir = PathHelper::Combine(targetDir, singleFolder);
+                std::wstring expectedFolder = PathHelper::Combine(targetDir, singleFolder);
+                if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))
+                {
+                    // 이미 동일한 폴더/파일이 존재함 -> 기존 폴더에 합치지 않고 고유 폴더 생성 (1), (2)
+                    extractDestDir = PathHelper::GetUniqueDirectoryPath(targetDir, singleFolder);
+                    openTargetDir = extractDestDir;
+                }
+                else
+                {
+                    // 이미 최상위에 단일 폴더 1개만 있는 경우 -> 선택한 폴더에 바로 풀어 이중 폴더 방지
+                    extractDestDir = targetDir;
+                    openTargetDir = expectedFolder;
+                }
             }
             else
             {

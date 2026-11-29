@@ -62,9 +62,19 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
         std::wstring singleFolder;
         if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder, &usedPassword))
         {
-            // Already packed in a single root folder -> extract directly into parentDir
-            targetDir = parentDir;
-            openTarget = PathHelper::Combine(parentDir, singleFolder);
+            std::wstring expectedFolder = PathHelper::Combine(parentDir, singleFolder);
+            if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))
+            {
+                // 이미 동일한 폴더/파일이 존재함 -> 기존 폴더에 합치지 않고 singleFolder (1), (2) 등으로 고유 폴더 생성
+                targetDir = PathHelper::GetUniqueDirectoryPath(parentDir, singleFolder);
+                openTarget = targetDir;
+            }
+            else
+            {
+                // 디스크에 동일한 폴더가 없음 -> parentDir에 바로 풀어 이중 폴더 방지
+                targetDir = parentDir;
+                openTarget = expectedFolder;
+            }
         }
         else
         {
@@ -84,8 +94,9 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
             [&](const ProgressInfo& info) { progress.UpdateProgress(info); },
             [&]() { return progress.IsCanceled(); },
             &errMsg,
-            usedPassword,
-            progress.GetHwnd());
+            "",
+            progress.GetHwnd(),
+            usedPassword);
 
         progress.Close();
 

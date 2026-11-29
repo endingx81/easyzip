@@ -428,3 +428,24 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **방지 원칙**:
   1. 7z 포맷 분할 압축은 `.7z.001, .7z.002`가 공식 표준이므로 그대로 적용하되,
   2. ZIP 포맷의 경우 7za가 PKZIP 표준 스팬 생성을 지원하지 않는 한계를 명확히 인지하고, 규격 혼동이 없도록 정돈할 것.
+
+### 🔑 아카이브 열기(`OpenArchive`) 시 암호 중복 프롬프트 완전 차단 원칙
+- **실제 실수**:
+  - `MainWindow::OpenArchive`에서 `ArchiveEngine::ReadEntries`를 호출해 7z 헤더 암호를 정상 입력받았음에도 불구하고, 바로 그 아래 코드에서 `m_archivePasswordUtf8.clear()` 후 `if (hasEncrypted) PasswordDlg::Prompt(...)`를 무조건 호출하여 사용자가 열기만 해도 암호를 2번 연속 입력해야 하는 심각한 UX 결함을 유발함.
+- **방지 원칙**:
+  1. `ArchiveEngine::ReadEntries`에 `std::string* outPassword`를 주입하여 목록 파싱 중 입력받은 암호를 즉시 보존할 것.
+  2. `OpenArchive` 하단의 암호 프롬프트는 반드시 `if (hasEncrypted && m_archivePasswordUtf8.empty())`로 가드하여, 이미 암호를 획득했다면 절대 다시 묻지 말 것.
+
+### 📁 '알아서 풀기' 단일 폴더 충돌 방어 및 고유 폴더(`(1), (2)`) 분리 원칙
+- **실제 실수**:
+  - 단일 루트 폴더(`singleFolder`) 아카이브를 알아서 풀기 할 때, 대상 디렉터리에 이미 동일한 이름의 폴더가 존재함에도 불구하고 검사 없이 `targetDir = parentDir`로 바로 풀어 기존 폴더 안으로 내용물을 뒤섞거나 덮어써버림.
+- **방지 원칙**:
+  1. 단일 루트 폴더 아카이브라도 대상 경로에 해당 폴더가 이미 존재하면(`DirectoryExists(parentDir + singleFolder)`), `parentDir`에 바로 풀지 말고 반드시 `PathHelper::GetUniqueDirectoryPath(parentDir, singleFolder)`를 호출하여 `폴더명 (1)`, `폴더명 (2)`로 분리 생성하여 안전하게 해제할 것.
+
+### 🔢 고유 파일/폴더 자동 넘버링 1부터 시작(`(1)`) 및 압축 파일 중복 방어 원칙
+- **실제 실수**:
+  - `PathHelper::GetUniqueDirectoryPath`와 `GetUniqueFilePath`의 카운터가 `2`부터 시작하여 `(1)`이 누락되고 `(2)`부터 생성됨.
+  - 또한 압축 대화상자에서 포맷 변경 시나 압축 시작 시 이미 동일한 파일명이 존재할 때 고유 파일명 채번이 누락되어 기존 파일이 덮어써질 위험이 발생함.
+- **방지 원칙**:
+  1. 고유 넘버링 카운터는 무조건 `int count = 1;`부터 시작하여 윈도우 탐색기 표준인 `(1)`, `(2)`, `(3)`... 순서로 정갈하게 생성할 것.
+  2. 압축 대화상자에서 포맷 변경(`CBN_SELCHANGE`) 및 확인(`IDOK`) 시 대상 파일이 이미 존재하면 `GetUniqueFilePath`를 통해 자동으로 `파일명 (1).zip` 등으로 리네임하여 덮어쓰기 충돌을 원천 방어할 것.

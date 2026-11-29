@@ -59,7 +59,9 @@ namespace EasyZip
             std::vector<ArchiveEntry>& outEntries,
             std::wstring& outErrorMessage,
             const std::string& codepage = "",
-            HWND hWndOwner = NULL);
+            HWND hWndOwner = NULL,
+            std::string* outPassword = nullptr,
+            const std::string& defaultPassphrase = "");
 
         // Extracts all files to destDir
         static bool ExtractAll(
