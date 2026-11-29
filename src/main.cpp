@@ -180,6 +180,9 @@ static void PerformFastZip(const std::vector<std::wstring>& sources)
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)
 {
+    // 프로그램 자체 다운로드 차단 태그(Zone.Identifier) 자동 해제 (Self-Unblock)
+    PathHelper::UnblockFile(PathHelper::GetExePath());
+
     // Initialize OLE / COM for Drag and Drop operations (RAII)
     struct OleScopeInit
     {

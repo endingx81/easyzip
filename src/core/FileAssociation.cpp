@@ -118,6 +118,10 @@ namespace EasyZip
             RegSetValueExW(hProgKey, NULL, 0, REG_SZ, reinterpret_cast<const BYTE*>(desc.c_str()), static_cast<DWORD>((desc.length() + 1) * sizeof(wchar_t)));
             RegSetValueExW(hProgKey, L"FriendlyTypeName", 0, REG_SZ, reinterpret_cast<const BYTE*>(desc.c_str()), static_cast<DWORD>((desc.length() + 1) * sizeof(wchar_t)));
 
+            // FTA_OpenIsSafe (0x00010000): 인터넷에서 다운로드한 파일이라도 보안 경고창 없이 1번째 더블클릭부터 즉시 열기 허용
+            DWORD editFlags = 0x00010000;
+            RegSetValueExW(hProgKey, L"EditFlags", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&editFlags), sizeof(DWORD));
+
             // DefaultIcon
             std::wstring iconVal = L"\"" + exePath + L"\",0";
             HKEY hIconKey;
@@ -259,6 +263,15 @@ namespace EasyZip
             std::wstring capPath = L"Software\\EasyZip\\Capabilities";
             RegSetValueExW(hRegAppKey, L"EasyZip", 0, REG_SZ, reinterpret_cast<const BYTE*>(capPath.c_str()), static_cast<DWORD>((capPath.length() + 1) * sizeof(wchar_t)));
             RegCloseKey(hRegAppKey);
+        }
+
+        // 4. HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Attachments (LowRiskFileTypes)
+        HKEY hPolicyKey;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Attachments", 0, NULL, 0, KEY_WRITE, NULL, &hPolicyKey, NULL) == ERROR_SUCCESS)
+        {
+            std::wstring lowRisk = L".zip;.7z;.rar;.alz;.egg;.tar;.gz;.bz2;.xz;.iso;.cab";
+            RegSetValueExW(hPolicyKey, L"LowRiskFileTypes", 0, REG_SZ, reinterpret_cast<const BYTE*>(lowRisk.c_str()), static_cast<DWORD>((lowRisk.length() + 1) * sizeof(wchar_t)));
+            RegCloseKey(hPolicyKey);
         }
     }
 

@@ -476,4 +476,13 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   2. 사용자가 EasyZip으로 압축 파일을 열거나(`MainWindow::OpenArchive`), 압축 풀기(`ArchiveEngine::ReadEntries`, `ExtractSelected`, `IsSingleFolderArchive` 등)를 수행하는 즉시, 대상 압축 파일 및 모든 분할 볼륨의 `Zone.Identifier`를 자동으로 해제할 것.
   3. 이를 통해 사용자가 EasyZip으로 한 번만 열거나 풀면 해당 파일의 인터넷 다운로드 보안 경고창이 영구적으로 소멸되어 쾌적한 UX를 보장할 것.
 
+### 🛡️ Windows 탐색기 더블클릭 시 사전 보안 경고창 원천 방어 (`EditFlags = FTA_OpenIsSafe` & `LowRiskFileTypes`)
+- **실제 실수 및 배경**:
+  - `PathHelper::UnblockFile`을 프로그램 내부에 구현했음에도 불구하고, 사용자가 웹에서 다운로드한 압축파일을 탐색기에서 **최초로 더블클릭하는 바로 그 순간**에는 `EasyZip.exe`가 아직 실행조차 되지 않은 상태이므로 Windows 탐색기(explorer.exe)가 먼저 가로채서 "파일 열기 - 보안 경고" 창을 띄움.
+- **방지 및 구현 원칙**:
+  1. **ProgID `FTA_OpenIsSafe` 등록**: `RegisterSingleProgId`에서 ProgID(`EasyZip.Archive`, `EasyZip.<ext>`)에 `EditFlags = 0x00010000` (DWORD)을 필수로 등록할 것. 이를 통해 Windows Attachment Execution Service(AES)가 "이 프로그램으로 압축파일을 여는 것은 안전하다"고 공식 인식하여 인터넷 출처 파일이라도 1번째 더블클릭부터 보안 경고창 없이 즉시 실행하도록 할 것.
+  2. **`LowRiskFileTypes` 정책 등록**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Attachments`의 `LowRiskFileTypes`에 지원 압축 확장자 목록(`.zip;.7z;.rar;.alz;.egg;.tar;.gz;.bz2;.xz;.iso;.cab`)을 등록하여 윈도우 탐색기의 사전 팝업 가로채기를 원천 방어할 것.
+  3. **프로그램 자체 Self-Unblock**: `wWinMain` 시작 시 `PathHelper::UnblockFile(PathHelper::GetExePath())`를 호출하여 웹에서 다운로드받은 설치 프로그램으로부터 설치된 `EasyZip.exe` 자체의 차단 꼬리표도 즉각 해제할 것.
+
+
 
