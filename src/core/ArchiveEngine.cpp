@@ -11,6 +11,9 @@
 #include <chrono>
 #include <unordered_set>
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace EasyZip
 {
@@ -413,6 +416,273 @@ namespace EasyZip
         return ExtractSelected(archivePath, destDir, emptyTargets, onProgress, isCanceled, outErrorMessage, codepage, hWndOwner, defaultPassphrase);
     }
 
+    // Worker passphrase callback: returns the up-front resolved passphrase and
+    // NEVER prompts. Parallel workers must not show UI dialogs (they run on
+    // worker threads and a prompt from each would spam the user).
+    static const char* LibarchiveWorkerPassphraseCallback(struct archive*, void* client_data)
+    {
+        ArchivePasswordContext* ctx = reinterpret_cast<ArchivePasswordContext*>(client_data);
+        if (!ctx || ctx->canceled || ctx->passphraseUtf8.empty()) return nullptr;
+        return ctx->passphraseUtf8.c_str();
+    }
+
+    // Shared state across libarchive extraction worker threads (same pattern as
+    // the UnRAR parallel path). Workers only update the atomics; the calling
+    // (UI) thread reports progress while pumping messages.
+    struct LibarchiveSharedState
+    {
+        std::atomic<uint64_t> processedBytes{ 0 };
+        std::atomic<uint32_t> processedFiles{ 0 };
+        uint64_t totalBytes = 0;
+        uint32_t totalFiles = 0;
+        std::atomic<bool> canceled{ false };
+        ProgressCallback onProgress = nullptr;
+        CancelCallback isCanceled = nullptr;
+        std::chrono::steady_clock::time_point startTime;
+        bool reportFromCallback = true;
+        std::mutex progressMutex;
+        std::chrono::steady_clock::time_point lastProgressTime;
+        uint64_t nextProgressBytes = 0;
+        std::wstring lastFile;
+        std::mutex errorMutex;
+        std::vector<std::wstring> errorList;
+
+        void AddError(const std::wstring& msg)
+        {
+            std::lock_guard<std::mutex> lock(errorMutex);
+            errorList.push_back(msg);
+        }
+
+        void ReportProgress(const std::wstring& currentFile)
+        {
+            if (!onProgress) return;
+            std::lock_guard<std::mutex> lock(progressMutex);
+            auto now = std::chrono::steady_clock::now();
+            auto msElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastProgressTime).count();
+            uint64_t pb = processedBytes.load();
+            bool done = (totalBytes > 0 && pb >= totalBytes);
+            if (msElapsed < 100 && pb < nextProgressBytes && !done) return;
+            lastProgressTime = now;
+            nextProgressBytes = pb + (2 * 1024 * 1024);
+
+            double elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime).count() / 1000.0;
+            double speed = (elapsed > 0.05) ? (pb / elapsed) : 0.0;
+            double remaining = (speed > 0.0 && totalBytes > pb) ? ((totalBytes - pb) / speed) : 0.0;
+
+            ProgressInfo info;
+            info.currentFile = currentFile.empty() ? lastFile : currentFile;
+            info.processedBytes = pb;
+            info.totalBytes = totalBytes > 0 ? totalBytes : pb;
+            info.processedFiles = processedFiles.load();
+            info.totalFiles = totalFiles;
+            info.speedBytesPerSec = speed;
+            info.remainingSeconds = remaining;
+            info.statusMessage = L"압축 푸는 중: " + info.currentFile;
+            onProgress(info);
+        }
+
+        void ReportFinal(bool hasError)
+        {
+            if (!onProgress) return;
+            std::lock_guard<std::mutex> lock(progressMutex);
+            ProgressInfo info;
+            info.currentFile = hasError ? L"오류 발생" : L"완료";
+            info.processedBytes = processedBytes.load();
+            info.totalBytes = totalBytes > 0 ? totalBytes : processedBytes.load();
+            info.processedFiles = processedFiles.load();
+            info.totalFiles = totalFiles > 0 ? totalFiles : processedFiles.load();
+            info.speedBytesPerSec = 0.0;
+            info.remainingSeconds = 0.0;
+            info.statusMessage = hasError ? L"일부 파일 압축 풀기 실패" : L"압축 풀기 완료";
+            onProgress(info);
+        }
+    };
+
+    // One libarchive worker: extracts the extractable files whose index (header
+    // order, counting only non-directory files matching the filter) is in
+    // [startIdx, endIdx). Each worker opens its own archive handle, so files are
+    // decompressed in parallel. Only safe for random-access formats (no outer
+    // compression filter, not 7z-solid); the caller decides.
+    static bool LibarchiveExtractWorker(
+        const std::wstring& archivePath,
+        const std::wstring& destDir,
+        const std::unordered_set<std::wstring>& targetSet,
+        bool hasFilter,
+        const std::string& codepage,
+        const std::wstring& stripPrefix,
+        const ArchivePasswordContext& basePwdCtx,
+        HWND hWndOwner,
+        LibarchiveSharedState& shared,
+        uint32_t startIdx,
+        uint32_t endIdx)
+    {
+        UINT cpId = EncodingHelper::NameToCodepage(ResolveCodepage(codepage));
+
+        ArchivePasswordContext pwdCtx = basePwdCtx;
+        pwdCtx.hWndOwner = hWndOwner;
+        pwdCtx.archivePath = archivePath;
+
+        struct archive* a = archive_read_new();
+        archive_read_support_filter_all(a);
+        archive_read_support_format_all(a);
+        archive_read_set_passphrase_callback(a, &pwdCtx, LibarchiveWorkerPassphraseCallback);
+        if (!pwdCtx.passphraseUtf8.empty())
+        {
+            archive_read_add_passphrase(a, pwdCtx.passphraseUtf8.c_str());
+        }
+        ConfigureReaderCharset(a, codepage);
+
+        if (ArchiveEngine::OpenArchiveRead(a, archivePath, 1024 * 1024) != ARCHIVE_OK)
+        {
+            const char* err = archive_error_string(a);
+            shared.AddError(err ? PathHelper::Utf8ToWide(err) : L"아카이브를 열 수 없습니다.");
+            archive_read_free(a);
+            return false;
+        }
+
+        std::wstring normPrefix;
+        if (!stripPrefix.empty())
+        {
+            normPrefix = PathHelper::Normalize(stripPrefix);
+            while (!normPrefix.empty() && normPrefix.back() == L'\\') normPrefix.pop_back();
+        }
+
+        struct archive_entry* entry = nullptr;
+        uint32_t fileIndex = 0;
+        bool ok = true;
+
+        while (archive_read_next_header(a, &entry) == ARCHIVE_OK)
+        {
+            if (shared.canceled.load() || (shared.isCanceled && shared.isCanceled()))
+            {
+                shared.canceled.store(true);
+                break;
+            }
+
+            std::wstring rawPath = GetEntryPath(entry, cpId);
+            if (rawPath.empty()) continue;
+
+            bool isDir = (archive_entry_filetype(entry) == AE_IFDIR) || (rawPath.back() == L'\\');
+            std::wstring safeRelative = PathHelper::SanitizeRelativePath(rawPath);
+            if (safeRelative.empty()) continue;
+
+            if (hasFilter)
+            {
+                std::wstring norm = safeRelative;
+                while (!norm.empty() && norm.back() == L'\\') norm.pop_back();
+
+                bool match = false;
+                for (const auto& target : targetSet)
+                {
+                    if (norm == target || norm.rfind(target + L"\\", 0) == 0)
+                    {
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match) continue;
+            }
+
+            std::wstring outRelative = safeRelative;
+            if (!normPrefix.empty())
+            {
+                if (outRelative == normPrefix)
+                {
+                    outRelative = PathHelper::GetFileName(normPrefix);
+                }
+                else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
+                {
+                    outRelative = outRelative.substr(normPrefix.length() + 1);
+                }
+            }
+
+            std::wstring targetFullPath = PathHelper::Combine(destDir, outRelative);
+
+            if (isDir)
+            {
+                PathHelper::EnsureDirectoryExists(targetFullPath);
+                continue;
+            }
+
+            uint32_t myIndex = fileIndex++;
+            if (myIndex < startIdx) continue; // skip: another worker owns it
+            if (myIndex >= endIdx) break;     // past this worker's range
+
+            PathHelper::EnsureDirectoryExists(PathHelper::GetDirectory(targetFullPath));
+
+            HANDLE hOut = CreateFileW(
+                targetFullPath.c_str(),
+                GENERIC_WRITE,
+                0,
+                NULL,
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+                NULL);
+
+            if (hOut == INVALID_HANDLE_VALUE)
+            {
+                continue;
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(shared.progressMutex);
+                shared.lastFile = PathHelper::GetFileName(safeRelative);
+            }
+
+            const void* buff = nullptr;
+            size_t size = 0;
+            la_int64_t offset = 0;
+
+            int blockRet = ARCHIVE_OK;
+            la_int64_t declaredSize = archive_entry_size(entry);
+            bool hasDeclaredSize = archive_entry_size_is_set(entry) != 0;
+            uint64_t entryWritten = 0;
+
+            while ((blockRet = archive_read_data_block(a, &buff, &size, &offset)) == ARCHIVE_OK)
+            {
+                if (shared.canceled.load() || (shared.isCanceled && shared.isCanceled()))
+                {
+                    shared.canceled.store(true);
+                    CloseHandle(hOut);
+                    archive_read_free(a);
+                    return false;
+                }
+
+                DWORD written = 0;
+                WriteFile(hOut, buff, static_cast<DWORD>(size), &written, NULL);
+                entryWritten += written;
+                shared.processedBytes.fetch_add(written);
+                if (shared.reportFromCallback)
+                {
+                    shared.ReportProgress(PathHelper::GetFileName(safeRelative));
+                }
+            }
+
+            CloseHandle(hOut);
+
+            if (blockRet != ARCHIVE_OK && blockRet != ARCHIVE_EOF)
+            {
+                const char* err = archive_error_string(a);
+                std::wstring errStr = err ? PathHelper::Utf8ToWide(err) : L"데이터 블록 읽기 실패";
+                shared.AddError(safeRelative + L": " + errStr);
+                ok = false;
+            }
+            else if (hasDeclaredSize && declaredSize > 0 && entryWritten < static_cast<uint64_t>(declaredSize))
+            {
+                std::wstring errStr = L"아카이브가 손상되었거나 끝부분이 잘려 있습니다 (선언: " +
+                    PathHelper::FormatFileSize(declaredSize) + L", 실제: " +
+                    PathHelper::FormatFileSize(entryWritten) + L")";
+                shared.AddError(safeRelative + L": " + errStr);
+                ok = false;
+            }
+
+            shared.processedFiles.fetch_add(1);
+        }
+
+        archive_read_free(a);
+        return ok && !shared.canceled.load();
+    }
+
     bool ArchiveEngine::ExtractSelected(
         const std::wstring& archivePath,
         const std::wstring& destDir,
@@ -493,6 +763,10 @@ namespace EasyZip
         // 1. First pass to calculate total bytes and file count
         uint64_t totalBytes = 0;
         uint32_t totalFiles = 0;
+        bool anyEncrypted = false;
+        int scanFormat = 0;
+        int scanFilter = 0;
+        bool scanSawHeader = false;
         {
             struct archive* aScan = archive_read_new();
             archive_read_support_filter_all(aScan);
@@ -509,6 +783,14 @@ namespace EasyZip
                 struct archive_entry* entry = nullptr;
                 while (archive_read_next_header(aScan, &entry) == ARCHIVE_OK)
                 {
+                    if (!scanSawHeader)
+                    {
+                        scanSawHeader = true;
+                        scanFormat = archive_format(aScan);
+                        scanFilter = archive_filter_code(aScan, 0);
+                    }
+                    if (archive_entry_is_encrypted(entry)) anyEncrypted = true;
+
                     std::wstring p = GetEntryPath(entry, cpId);
                     if (p.empty()) continue;
 
@@ -540,7 +822,129 @@ namespace EasyZip
             archive_read_free(aScan);
         }
 
-        // 2. Perform actual extraction
+        // 2. Resolve the password once (if any entry is encrypted and we don't
+        // have one yet) so parallel workers never need to prompt from their threads.
+        if (anyEncrypted && pwdCtx.passphraseUtf8.empty())
+        {
+            std::string inputPass;
+            HWND hParent = hWndOwner ? hWndOwner : GetActiveWindow();
+            if (PasswordDlg::Prompt(hParent, archivePath, inputPass))
+            {
+                pwdCtx.passphraseUtf8 = inputPass;
+            }
+            else
+            {
+                if (outErrorMessage) *outErrorMessage = L"사용자가 암호 입력을 취소했습니다.";
+                return false;
+            }
+        }
+
+        // 3. Decide worker count. Parallel extraction opens one libarchive handle
+        // per thread and splits the file list. It is only safe when the archive
+        // supports random access: no outer compression filter (a tar.gz is one
+        // continuous stream, so workers would redundantly decompress everything
+        // before their range) and not a 7z (solid archives behave the same way).
+        unsigned threadCount = 1;
+        if (scanSawHeader && totalFiles >= 8 &&
+            scanFilter == ARCHIVE_FILTER_NONE && scanFormat != ARCHIVE_FORMAT_7ZIP)
+        {
+            unsigned hw = std::thread::hardware_concurrency();
+            if (hw == 0) hw = 4;
+            threadCount = std::min<unsigned>(hw, 16);
+            threadCount = std::min<unsigned>(threadCount, totalFiles);
+        }
+
+        if (threadCount > 1)
+        {
+            // Parallel path: workers only update the atomic counters. The calling
+            // (UI) thread waits while pumping window messages and reports progress
+            // itself every 100 ms (same pattern as the UnRAR parallel path).
+            LibarchiveSharedState shared;
+            shared.totalBytes = totalBytes;
+            shared.totalFiles = totalFiles;
+            shared.onProgress = onProgress;
+            shared.isCanceled = isCanceled;
+            shared.startTime = std::chrono::steady_clock::now();
+            shared.lastProgressTime = shared.startTime;
+            shared.nextProgressBytes = 0;
+            shared.reportFromCallback = false;
+
+            uint32_t chunk = (totalFiles + threadCount - 1) / threadCount;
+            std::vector<std::thread> workers;
+            std::vector<char> results(threadCount, 0);
+            for (unsigned i = 0; i < threadCount; ++i)
+            {
+                uint32_t startIdx = i * chunk;
+                uint32_t endIdx = std::min<uint32_t>(startIdx + chunk, totalFiles);
+                if (startIdx >= totalFiles) break;
+                workers.emplace_back([&, i, startIdx, endIdx]() {
+                    results[i] = LibarchiveExtractWorker(
+                        archivePath, destDir, targetSet, hasFilter, codepage,
+                        stripPrefix, pwdCtx, hWndOwner, shared, startIdx, endIdx) ? 1 : 0;
+                });
+            }
+
+            std::vector<HANDLE> handles;
+            for (auto& t : workers) handles.push_back(t.native_handle());
+            auto lastReport = std::chrono::steady_clock::now();
+            while (true)
+            {
+                DWORD res = MsgWaitForMultipleObjects(
+                    static_cast<DWORD>(handles.size()), handles.data(), TRUE, 50, QS_ALLINPUT);
+                if (res == WAIT_OBJECT_0) break; // all workers finished
+                MSG msg;
+                while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+                {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReport).count() >= 100)
+                {
+                    lastReport = now;
+                    shared.ReportProgress(L"");
+                }
+                if (shared.canceled.load()) break;
+            }
+            for (auto& t : workers) if (t.joinable()) t.join();
+
+            bool success = true;
+            for (char r : results) if (!r) success = false;
+            bool hasError = !shared.errorList.empty();
+            shared.ReportFinal(hasError);
+
+            if (shared.canceled.load())
+            {
+                if (outErrorMessage) *outErrorMessage = L"사용자에 의해 작업이 취소되었습니다.";
+                return false;
+            }
+            if (!success || hasError)
+            {
+                if (outErrorMessage && hasError)
+                {
+                    std::wstring combined;
+                    for (size_t i = 0; i < shared.errorList.size(); ++i)
+                    {
+                        if (i > 0) combined += L"\n";
+                        combined += shared.errorList[i];
+                        if (i >= 2 && shared.errorList.size() > 3)
+                        {
+                            combined += L"\n... 외 " + std::to_wstring(shared.errorList.size() - 3) + L"개 파일 오류";
+                            break;
+                        }
+                    }
+                    *outErrorMessage = combined;
+                }
+                else if (outErrorMessage && !success)
+                {
+                    *outErrorMessage = L"일부 파일 압축 풀기 실패";
+                }
+                return false;
+            }
+            return true;
+        }
+
+        // 2b. Sequential extraction (existing code path, unchanged)
         struct archive* a = archive_read_new();
         archive_read_support_filter_all(a);
         archive_read_support_format_all(a);

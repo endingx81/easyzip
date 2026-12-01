@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <string>
 #include <atomic>
+#include <chrono>
 #include "ArchiveEngine.h"
 
 namespace EasyZip
@@ -34,6 +35,10 @@ namespace EasyZip
         std::atomic<bool> m_bCanceled{ false };
         std::atomic<bool> m_bPaused{ false };
         bool m_bOpenFolder = false;
+        // UI throttle: some engines report progress per decompressed block, which
+        // floods the dialog with SetDlgItemTextW + repaints. At most one paint per
+        // 50 ms; completion updates always go through.
+        std::chrono::steady_clock::time_point m_lastUpdate{};
     };
 }
 

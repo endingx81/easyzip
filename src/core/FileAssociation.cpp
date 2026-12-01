@@ -1,6 +1,7 @@
 #include "FileAssociation.h"
 #include "PathHelper.h"
 #include "AppSettings.h"
+#include "UserChoiceHash.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -280,7 +281,10 @@ namespace EasyZip
         std::wstring dotExt = ext;
         if (!dotExt.empty() && dotExt[0] != L'.') dotExt = L"." + dotExt;
 
-        // 1. Check Windows 10/11 UserChoice (the actual active handler)
+        // Only the Windows 10/11 UserChoice ProgId decides the actual default.
+        // (HKCU\Software\Classes\<.ext> only says which ProgId the extension
+        // maps to; it does NOT make EasyZip the default, so a checkbox driven
+        // by it would show "connected" even when another app is the default.)
         std::wstring userChoiceKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\" + dotExt + L"\\UserChoice";
         HKEY hUserChoice;
         if (RegOpenKeyExW(HKEY_CURRENT_USER, userChoiceKey.c_str(), 0, KEY_READ, &hUserChoice) == ERROR_SUCCESS)
@@ -293,26 +297,6 @@ namespace EasyZip
             if (res == ERROR_SUCCESS)
             {
                 std::wstring progId = progVal;
-                if (progId.rfind(L"EasyZip.", 0) == 0)
-                {
-                    return true;
-                }
-            }
-        }
-
-        // 2. Check HKCU\Software\Classes\<.ext> default value
-        std::wstring keyPath = L"Software\\Classes\\" + dotExt;
-        HKEY hKey;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS)
-        {
-            wchar_t val[128] = { 0 };
-            DWORD valSize = sizeof(val);
-            LONG res = RegQueryValueExW(hKey, NULL, NULL, NULL, reinterpret_cast<LPBYTE>(val), &valSize);
-            RegCloseKey(hKey);
-
-            if (res == ERROR_SUCCESS)
-            {
-                std::wstring progId = val;
                 if (progId.rfind(L"EasyZip.", 0) == 0)
                 {
                     return true;
@@ -370,6 +354,59 @@ namespace EasyZip
         }
 
         return true;
+    }
+
+    bool FileAssociation::SetDefaultForExtension(const std::wstring& ext)
+    {
+        std::wstring dotExt = ext;
+        if (!dotExt.empty() && dotExt[0] != L'.') dotExt = L"." + dotExt;
+
+        // 1. ProgId / extension / Capabilities registration (same as RegisterExtension)
+        if (!RegisterExtension(dotExt))
+        {
+            return false;
+        }
+
+        // 2. UserChoice: ProgId + matching Hash so Windows 11 accepts EasyZip
+        // as the default immediately (Bandizip-style one-click association).
+        return UserChoiceHash::SetUserChoice(dotExt, L"EasyZip.Archive");
+    }
+
+    bool FileAssociation::IsDefaultForExtension(const std::wstring& ext)
+    {
+        std::wstring dotExt = ext;
+        if (!dotExt.empty() && dotExt[0] != L'.') dotExt = L"." + dotExt;
+
+        // The UserChoice ProgId must be EasyZip's and its Hash must verify.
+        std::wstring userChoiceKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\" + dotExt + L"\\UserChoice";
+        HKEY hUserChoice;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, userChoiceKey.c_str(), 0, KEY_READ, &hUserChoice) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+
+        wchar_t progVal[128] = { 0 };
+        DWORD valSize = sizeof(progVal);
+        LONG res = RegQueryValueExW(hUserChoice, L"ProgId", NULL, NULL, reinterpret_cast<LPBYTE>(progVal), &valSize);
+        RegCloseKey(hUserChoice);
+        if (res != ERROR_SUCCESS)
+        {
+            return false;
+        }
+
+        std::wstring progId = progVal;
+        if (progId.rfind(L"EasyZip.", 0) != 0)
+        {
+            return false;
+        }
+
+        std::wstring userSid = UserChoiceHash::GetCurrentUserSid();
+        if (userSid.empty())
+        {
+            return false;
+        }
+
+        return UserChoiceHash::IsHashValid(dotExt, userSid);
     }
 
     bool FileAssociation::UnregisterExtension(const std::wstring& ext)

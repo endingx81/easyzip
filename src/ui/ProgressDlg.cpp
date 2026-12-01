@@ -1,4 +1,5 @@
 #include "ProgressDlg.h"
+#include <chrono>
 #include "AppSettings.h"
 #include "PathHelper.h"
 #include "res/resource.h"
@@ -61,6 +62,19 @@ namespace EasyZip
     void ProgressDlg::UpdateProgress(const ProgressInfo& info)
     {
         if (!m_hDlg) return;
+
+        // Throttle repaints: skip if the last paint was <50 ms ago, unless this is
+        // the completion update. (UnrarEngine also throttles its reports; this is
+        // the safety net for any engine that reports too often.)
+        bool done = (info.totalBytes > 0 && info.processedBytes >= info.totalBytes) ||
+                    (info.totalFiles > 0 && info.processedFiles >= info.totalFiles);
+        auto now = std::chrono::steady_clock::now();
+        if (!done && m_lastUpdate.time_since_epoch().count() != 0 &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count() < 50)
+        {
+            return;
+        }
+        m_lastUpdate = now;
 
         // Update progress bar
         int pos = 0;

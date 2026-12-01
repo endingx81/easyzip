@@ -98,6 +98,12 @@
 #define IDC_BTN_CLEAR_ALL_ASSOC     5022
 #define IDC_BTN_WIN11_DEFAULT_APPS  5023
 #define IDC_LBL_WIN11_HINT          5024
+#define IDC_BTN_CONNECT_SELECTED    5025
+#define IDC_CHK_EXT_CAB             5026
+#define IDC_CHK_EXT_TGZ             5027
+#define IDC_CHK_EXT_TBZ2            5028
+#define IDC_CHK_EXT_TXZ             5029
+#define IDC_CHK_EXT_001             5045
 // Tab 1: Shell Integration
 #define IDC_GRP_SHELL               5030
 #define IDC_CHK_ENABLE_SHELL_MENU   5031

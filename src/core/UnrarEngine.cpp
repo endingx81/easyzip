@@ -5,6 +5,10 @@
 #include <chrono>
 #include <unordered_set>
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <cstring>
 
 namespace EasyZip
 {
@@ -81,32 +85,124 @@ namespace EasyZip
         }
     };
 
-    struct UnrarContext
+    // Shared state across all extraction worker threads. The UnRAR DLL invokes the
+    // callback from whichever thread owns the archive handle, so every counter the
+    // callback touches must be atomic and every UI/password/error action serialized.
+    struct UnrarSharedState
     {
         HWND hWndOwner = NULL;
         std::wstring archivePath;
-        std::wstring passphraseW;
-        bool canceled = false;
-        uint64_t processedBytes = 0;
+        std::atomic<uint64_t> processedBytes{ 0 };
         uint64_t totalBytes = 0;
-        uint32_t processedFiles = 0;
+        std::atomic<uint32_t> processedFiles{ 0 };
         uint32_t totalFiles = 0;
-        std::wstring currentFile;
+        std::atomic<bool> canceled{ false };
         ProgressCallback onProgress = nullptr;
         CancelCallback isCanceled = nullptr;
         std::chrono::steady_clock::time_point startTime;
+
+        // True when the extraction runs on the calling (UI) thread: the callback
+        // may report progress directly. False for parallel extraction: workers
+        // only update the atomics, and the calling thread reports progress while
+        // pumping messages (UI controls must only be touched on the UI thread,
+        // otherwise SendDlgItemMessageW from a worker deadlocks against the
+        // join()ing UI thread).
+        bool reportFromCallback = true;
+        // Last file any worker started (guarded by progressMutex); shown in the
+        // status text when the UI thread reports progress.
+        std::wstring lastFile;
+
+        // Progress UI throttle (guarded by progressMutex): UCM_PROCESSDATA fires for
+        // every decompressed block, so the UI is updated at most once per 100 ms or
+        // 2 MB (same rule as the libarchive path).
+        std::mutex progressMutex;
+        std::chrono::steady_clock::time_point lastProgressTime;
+        uint64_t nextProgressBytes = 0;
+
+        // Password (guarded by passwordMutex): exactly one prompt even when several
+        // workers hit an encrypted file at the same time.
+        std::mutex passwordMutex;
+        std::wstring passphraseW;
+
+        // First error wins (guarded by errorMutex).
+        std::mutex errorMutex;
+        std::wstring firstError;
+        bool hasError = false;
+
+        void SetError(const std::wstring& msg)
+        {
+            std::lock_guard<std::mutex> lock(errorMutex);
+            if (!hasError)
+            {
+                hasError = true;
+                firstError = msg;
+            }
+        }
+
+        void ReportProgress(const std::wstring& currentFile)
+        {
+            if (!onProgress) return;
+            std::lock_guard<std::mutex> lock(progressMutex);
+            auto now = std::chrono::steady_clock::now();
+            auto msElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastProgressTime).count();
+            uint64_t pb = processedBytes.load();
+            bool done = (totalBytes > 0 && pb >= totalBytes);
+            if (msElapsed < 100 && pb < nextProgressBytes && !done) return;
+            lastProgressTime = now;
+            nextProgressBytes = pb + (2 * 1024 * 1024);
+
+            double elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime).count() / 1000.0;
+            double speed = (elapsed > 0.05) ? (pb / elapsed) : 0.0;
+            double remaining = (speed > 0.0 && totalBytes > pb) ? ((totalBytes - pb) / speed) : 0.0;
+
+            ProgressInfo info;
+            info.currentFile = currentFile.empty() ? lastFile : currentFile;
+            info.processedBytes = pb;
+            info.totalBytes = totalBytes > 0 ? totalBytes : pb;
+            info.processedFiles = processedFiles.load();
+            info.totalFiles = totalFiles;
+            info.speedBytesPerSec = speed;
+            info.remainingSeconds = remaining;
+            info.statusMessage = L"추출하는 중: " + info.currentFile;
+            onProgress(info);
+        }
+
+        void ReportFinal()
+        {
+            if (!onProgress) return;
+            std::lock_guard<std::mutex> lock(progressMutex);
+            ProgressInfo info;
+            info.processedBytes = processedBytes.load();
+            info.totalBytes = totalBytes > 0 ? totalBytes : processedBytes.load();
+            info.processedFiles = processedFiles.load();
+            info.totalFiles = totalFiles;
+            info.speedBytesPerSec = 0.0;
+            info.remainingSeconds = 0.0;
+            info.statusMessage = L"압축 풀기 완료";
+            onProgress(info);
+        }
+    };
+
+    // Per-archive-handle context (one per worker thread). The DLL calls the callback
+    // with this pointer; all shared data lives in UnrarSharedState.
+    struct UnrarContext
+    {
+        UnrarSharedState* shared = nullptr;
+        std::wstring currentFile; // this worker's current file (status text only)
     };
 
     static int CALLBACK UnrarCallbackProc(UINT msg, LPARAM UserData, LPARAM P1, LPARAM P2)
     {
         UnrarContext* ctx = reinterpret_cast<UnrarContext*>(UserData);
-        if (!ctx) return -1;
+        if (!ctx || !ctx->shared) return -1;
+        UnrarSharedState* s = ctx->shared;
 
-        if (ctx->isCanceled && ctx->isCanceled())
+        if (s->isCanceled && s->isCanceled())
         {
-            ctx->canceled = true;
+            s->canceled.store(true);
             return -1;
         }
+        if (s->canceled.load()) return -1;
 
         switch (msg)
         {
@@ -116,22 +212,23 @@ namespace EasyZip
             int maxChars = static_cast<int>(P2);
             if (!pBuf || maxChars <= 0) return -1;
 
-            if (ctx->passphraseW.empty())
+            std::lock_guard<std::mutex> lock(s->passwordMutex);
+            if (s->passphraseW.empty())
             {
                 std::string passUtf8;
-                HWND hParent = ctx->hWndOwner ? ctx->hWndOwner : GetActiveWindow();
-                if (PasswordDlg::Prompt(hParent, ctx->archivePath, passUtf8))
+                HWND hParent = s->hWndOwner ? s->hWndOwner : GetActiveWindow();
+                if (PasswordDlg::Prompt(hParent, s->archivePath, passUtf8))
                 {
-                    ctx->passphraseW = PathHelper::Utf8ToWide(passUtf8);
+                    s->passphraseW = PathHelper::Utf8ToWide(passUtf8);
                 }
                 else
                 {
-                    ctx->canceled = true;
+                    s->canceled.store(true);
                     return -1;
                 }
             }
 
-            wcsncpy_s(pBuf, maxChars, ctx->passphraseW.c_str(), _TRUNCATE);
+            wcsncpy_s(pBuf, maxChars, s->passphraseW.c_str(), _TRUNCATE);
             return 1;
         }
 
@@ -141,22 +238,23 @@ namespace EasyZip
             int maxChars = static_cast<int>(P2);
             if (!pBuf || maxChars <= 0) return -1;
 
-            if (ctx->passphraseW.empty())
+            std::lock_guard<std::mutex> lock(s->passwordMutex);
+            if (s->passphraseW.empty())
             {
                 std::string passUtf8;
-                HWND hParent = ctx->hWndOwner ? ctx->hWndOwner : GetActiveWindow();
-                if (PasswordDlg::Prompt(hParent, ctx->archivePath, passUtf8))
+                HWND hParent = s->hWndOwner ? s->hWndOwner : GetActiveWindow();
+                if (PasswordDlg::Prompt(hParent, s->archivePath, passUtf8))
                 {
-                    ctx->passphraseW = PathHelper::Utf8ToWide(passUtf8);
+                    s->passphraseW = PathHelper::Utf8ToWide(passUtf8);
                 }
                 else
                 {
-                    ctx->canceled = true;
+                    s->canceled.store(true);
                     return -1;
                 }
             }
 
-            std::string passAnsi = PathHelper::WideToUtf8(ctx->passphraseW);
+            std::string passAnsi = PathHelper::WideToUtf8(s->passphraseW);
             strncpy_s(pBuf, maxChars, passAnsi.c_str(), _TRUNCATE);
             return 1;
         }
@@ -166,24 +264,10 @@ namespace EasyZip
             int chunkSize = static_cast<int>(P2);
             if (chunkSize > 0)
             {
-                ctx->processedBytes += chunkSize;
-                if (ctx->onProgress)
+                s->processedBytes.fetch_add(static_cast<uint64_t>(chunkSize));
+                if (s->reportFromCallback)
                 {
-                    auto now = std::chrono::steady_clock::now();
-                    double elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - ctx->startTime).count() / 1000.0;
-                    double speed = (elapsed > 0.05) ? (ctx->processedBytes / elapsed) : 0.0;
-                    double remaining = (speed > 0.0 && ctx->totalBytes > ctx->processedBytes) ? ((ctx->totalBytes - ctx->processedBytes) / speed) : 0.0;
-
-                    ProgressInfo info;
-                    info.currentFile = ctx->currentFile;
-                    info.processedBytes = ctx->processedBytes;
-                    info.totalBytes = ctx->totalBytes > 0 ? ctx->totalBytes : ctx->processedBytes;
-                    info.processedFiles = ctx->processedFiles;
-                    info.totalFiles = ctx->totalFiles;
-                    info.speedBytesPerSec = speed;
-                    info.remainingSeconds = remaining;
-                    info.statusMessage = L"추출하는 중: " + info.currentFile;
-                    ctx->onProgress(info);
+                    s->ReportProgress(ctx->currentFile);
                 }
             }
             return 1;
@@ -245,9 +329,14 @@ namespace EasyZip
             return false;
         }
 
+        UnrarSharedState shared;
+        shared.hWndOwner = hWndOwner;
+        shared.archivePath = archivePath;
+        shared.startTime = std::chrono::steady_clock::now();
+        shared.lastProgressTime = shared.startTime;
+
         UnrarContext ctx;
-        ctx.hWndOwner = hWndOwner;
-        ctx.archivePath = archivePath;
+        ctx.shared = &shared;
 
         RAROpenArchiveDataEx arcData = { 0 };
         arcData.ArcNameW = const_cast<wchar_t*>(archivePath.c_str());
@@ -258,7 +347,7 @@ namespace EasyZip
         HANDLE hArc = dll.RAROpenArchiveEx(&arcData);
         if (!hArc || arcData.OpenResult != 0)
         {
-            if (ctx.canceled)
+            if (shared.canceled.load())
             {
                 outErrorMessage = L"사용자가 암호 입력을 취소했습니다.";
             }
@@ -276,8 +365,9 @@ namespace EasyZip
             std::wstring norm = PathHelper::Normalize(header.FileNameW);
             entry.fullPath = norm;
             entry.name = PathHelper::GetFileName(norm);
-            entry.isDirectory = (header.Flags & RHDF_DIRECTORY) != 0 || (norm.back() == L'\\');
+            entry.isDirectory = (header.Flags & RHDF_DIRECTORY) != 0 || (!norm.empty() && norm.back() == L'\\');
             entry.isEncrypted = (header.Flags & RHDF_ENCRYPTED) != 0;
+            entry.isSolid = (header.Flags & RHDF_SOLID) != 0;
             entry.uncompressedSize = (static_cast<uint64_t>(header.UnpSizeHigh) << 32) | header.UnpSize;
             entry.compressedSize = (static_cast<uint64_t>(header.PackSizeHigh) << 32) | header.PackSize;
 
@@ -295,17 +385,169 @@ namespace EasyZip
             {
                 break;
             }
+            memset(&header, 0, sizeof(header));
         }
 
         dll.RARCloseArchive(hArc);
 
-        if (ctx.canceled)
+        if (shared.canceled.load())
         {
             outErrorMessage = L"사용자가 작업을 취소했습니다.";
             return false;
         }
 
         return true;
+    }
+
+    // One worker thread: extracts the extractable files whose index (in header order,
+    // counting only non-directory files that match the filter) falls in [startIdx, endIdx).
+    // Non-solid archives only: each file is an independent stream, so workers can run
+    // on separate archive handles. Returns false on error/cancel (details in shared).
+    static bool ExtractRangeWorker(
+        UnrarDll& dll,
+        UnrarSharedState& shared,
+        const std::wstring& archivePath,
+        const std::wstring& destDir,
+        const std::unordered_set<std::wstring>& targetSet,
+        bool hasFilter,
+        const std::wstring& stripPrefix,
+        uint32_t startIdx,
+        uint32_t endIdx)
+    {
+        UnrarContext ctx;
+        ctx.shared = &shared;
+
+        RAROpenArchiveDataEx arcData = { 0 };
+        arcData.ArcNameW = const_cast<wchar_t*>(archivePath.c_str());
+        arcData.OpenMode = RAR_OM_EXTRACT;
+        arcData.Callback = UnrarCallbackProc;
+        arcData.UserData = reinterpret_cast<LPARAM>(&ctx);
+
+        HANDLE hArc = dll.RAROpenArchiveEx(&arcData);
+        if (!hArc || arcData.OpenResult != 0)
+        {
+            shared.SetError(shared.canceled.load() ? L"사용자가 암호 입력을 취소했습니다." : L"RAR 아카이브를 열 수 없습니다.");
+            return false;
+        }
+
+        std::wstring normPrefix;
+        if (!stripPrefix.empty())
+        {
+            normPrefix = PathHelper::Normalize(stripPrefix);
+            while (!normPrefix.empty() && normPrefix.back() == L'\\') normPrefix.pop_back();
+        }
+
+        RARHeaderDataEx header = { 0 };
+        uint32_t fileIndex = 0; // extractable non-dir files seen so far, header order
+        bool ok = true;
+
+        while (dll.RARReadHeaderEx(hArc, &header) == ERAR_SUCCESS)
+        {
+            if (shared.canceled.load() || (shared.isCanceled && shared.isCanceled()))
+            {
+                shared.canceled.store(true);
+                break;
+            }
+
+            std::wstring norm = PathHelper::Normalize(header.FileNameW);
+            std::wstring safeRelative = PathHelper::SanitizeRelativePath(norm);
+            if (safeRelative.empty())
+            {
+                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
+                memset(&header, 0, sizeof(header));
+                continue;
+            }
+
+            bool isDir = (header.Flags & RHDF_DIRECTORY) != 0 || (!norm.empty() && norm.back() == L'\\');
+
+            if (hasFilter)
+            {
+                std::wstring checkNorm = safeRelative;
+                while (!checkNorm.empty() && checkNorm.back() == L'\\') checkNorm.pop_back();
+                bool match = false;
+                for (const auto& tgt : targetSet)
+                {
+                    if (checkNorm == tgt || checkNorm.rfind(tgt + L"\\", 0) == 0)
+                    {
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match)
+                {
+                    dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
+                    memset(&header, 0, sizeof(header));
+                    continue;
+                }
+            }
+
+            std::wstring outRelative = safeRelative;
+            if (!normPrefix.empty())
+            {
+                if (outRelative == normPrefix)
+                {
+                    outRelative = PathHelper::GetFileName(normPrefix);
+                }
+                else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
+                {
+                    outRelative = outRelative.substr(normPrefix.length() + 1);
+                }
+            }
+
+            std::wstring targetFullPath = PathHelper::Combine(destDir, outRelative);
+
+            if (isDir)
+            {
+                // Directory entry: create it (idempotent, so every worker may do it;
+                // this also preserves empty directories).
+                PathHelper::EnsureDirectoryExists(targetFullPath);
+                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
+                memset(&header, 0, sizeof(header));
+                continue;
+            }
+
+            uint32_t myIndex = fileIndex++;
+            if (myIndex < startIdx)
+            {
+                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
+                memset(&header, 0, sizeof(header));
+                continue;
+            }
+            if (myIndex >= endIdx)
+            {
+                // Past this worker's range; nothing more to do.
+                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
+                break;
+            }
+
+            PathHelper::EnsureDirectoryExists(PathHelper::GetDirectory(targetFullPath));
+            ctx.currentFile = PathHelper::GetFileName(targetFullPath);
+            {
+                std::lock_guard<std::mutex> lock(shared.progressMutex);
+                shared.lastFile = ctx.currentFile;
+            }
+
+            int res = dll.RARProcessFileW(hArc, RAR_EXTRACT, NULL, const_cast<wchar_t*>(targetFullPath.c_str()));
+            if (res != ERAR_SUCCESS)
+            {
+                if (res == ERAR_BAD_PASSWORD || res == ERAR_MISSING_PASSWORD)
+                {
+                    shared.SetError(L"암호가 일치하지 않거나 누락되었습니다.");
+                }
+                else
+                {
+                    shared.SetError(L"파일 추출 실패: " + ctx.currentFile);
+                }
+                ok = false;
+                break;
+            }
+
+            shared.processedFiles.fetch_add(1);
+            memset(&header, 0, sizeof(header));
+        }
+
+        dll.RARCloseArchive(hArc);
+        return ok && !shared.canceled.load();
     }
 
     bool UnrarEngine::ExtractAll(
@@ -347,7 +589,7 @@ namespace EasyZip
             return false;
         }
 
-        // 1. First pass to calculate total bytes
+        // 1. First pass to calculate total bytes and detect solid archives.
         std::vector<ArchiveEntry> entries;
         std::wstring readErr;
         if (!ReadEntries(archivePath, entries, readErr, hWndOwner))
@@ -370,8 +612,10 @@ namespace EasyZip
 
         uint64_t totalBytes = 0;
         uint32_t totalFiles = 0;
+        bool anySolid = false;
         for (const auto& e : entries)
         {
+            if (e.isSolid) anySolid = true;
             if (hasFilter)
             {
                 std::wstring norm = e.fullPath;
@@ -395,130 +639,103 @@ namespace EasyZip
             }
         }
 
-        // 2. Perform actual extraction
-        UnrarContext ctx;
-        ctx.hWndOwner = hWndOwner;
-        ctx.archivePath = archivePath;
+
+        // 2. Decide worker count. Parallel extraction splits the file list across
+        // one UnRAR handle per thread; it only helps non-solid archives (solid
+        // archives share one compression stream, so workers would redundantly
+        // decompress everything before their range). Small archives stay sequential.
+        unsigned threadCount = 1;
+        if (!anySolid && totalFiles >= 8)
+        {
+            unsigned hw = std::thread::hardware_concurrency();
+            if (hw == 0) hw = 4;
+            threadCount = std::min<unsigned>(hw, 16);
+            threadCount = std::min<unsigned>(threadCount, totalFiles);
+        }
+
+        UnrarSharedState shared;
+        shared.hWndOwner = hWndOwner;
+        shared.archivePath = archivePath;
         if (!defaultPassphrase.empty())
         {
-            ctx.passphraseW = PathHelper::Utf8ToWide(defaultPassphrase);
+            shared.passphraseW = PathHelper::Utf8ToWide(defaultPassphrase);
         }
-        ctx.totalBytes = totalBytes;
-        ctx.totalFiles = totalFiles;
-        ctx.onProgress = onProgress;
-        ctx.isCanceled = isCanceled;
-        ctx.startTime = std::chrono::steady_clock::now();
+        shared.totalBytes = totalBytes;
+        shared.totalFiles = totalFiles;
+        shared.onProgress = onProgress;
+        shared.isCanceled = isCanceled;
+        shared.startTime = std::chrono::steady_clock::now();
+        shared.lastProgressTime = shared.startTime;
+        shared.nextProgressBytes = 0;
 
-        RAROpenArchiveDataEx arcData = { 0 };
-        arcData.ArcNameW = const_cast<wchar_t*>(archivePath.c_str());
-        arcData.OpenMode = RAR_OM_EXTRACT;
-        arcData.Callback = UnrarCallbackProc;
-        arcData.UserData = reinterpret_cast<LPARAM>(&ctx);
-
-        HANDLE hArc = dll.RAROpenArchiveEx(&arcData);
-        if (!hArc || arcData.OpenResult != 0)
-        {
-            if (outErrorMessage)
-            {
-                *outErrorMessage = ctx.canceled ? L"사용자가 암호 입력을 취소했습니다." : L"RAR 아카이브를 열 수 없습니다.";
-            }
-            return false;
-        }
-
-        RARHeaderDataEx header = { 0 };
         bool success = true;
-
-        while (dll.RARReadHeaderEx(hArc, &header) == ERAR_SUCCESS)
+        if (threadCount <= 1)
         {
-            if (isCanceled && isCanceled())
+            shared.reportFromCallback = true;
+            success = ExtractRangeWorker(dll, shared, archivePath, destDir, targetSet, hasFilter, stripPrefix, 0, totalFiles);
+        }
+        else
+        {
+            // Parallel: workers only update the atomic counters. The calling (UI)
+            // thread waits while pumping window messages and reports progress
+            // itself every 100 ms. This keeps the progress dialog responsive and
+            // avoids worker threads SendMessage-ing UI controls owned by the
+            // join()ing UI thread (which deadlocks).
+            shared.reportFromCallback = false;
+            uint32_t chunk = (totalFiles + threadCount - 1) / threadCount;
+            std::vector<std::thread> workers;
+            std::vector<char> results(threadCount, 0);
+            for (unsigned i = 0; i < threadCount; ++i)
             {
-                ctx.canceled = true;
-                break;
+                uint32_t startIdx = i * chunk;
+                uint32_t endIdx = std::min<uint32_t>(startIdx + chunk, totalFiles);
+                if (startIdx >= totalFiles) break;
+                workers.emplace_back([&, i, startIdx, endIdx]() {
+                    results[i] = ExtractRangeWorker(dll, shared, archivePath, destDir, targetSet, hasFilter, stripPrefix, startIdx, endIdx) ? 1 : 0;
+                });
             }
 
-            if (ctx.canceled) break;
-
-            std::wstring norm = PathHelper::Normalize(header.FileNameW);
-            std::wstring safeRelative = PathHelper::SanitizeRelativePath(norm);
-            if (safeRelative.empty())
+            std::vector<HANDLE> handles;
+            for (auto& t : workers) handles.push_back(t.native_handle());
+            auto lastReport = std::chrono::steady_clock::now();
+            while (true)
             {
-                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
-                continue;
+                DWORD res = MsgWaitForMultipleObjects(
+                    static_cast<DWORD>(handles.size()), handles.data(), TRUE, 50, QS_ALLINPUT);
+                if (res == WAIT_OBJECT_0) break; // all workers finished
+                // Pump window messages so the dialog (Cancel button etc.) stays alive.
+                MSG msg;
+                while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+                {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                // Periodic progress report on the UI thread.
+                auto now = std::chrono::steady_clock::now();
+                if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReport).count() >= 100)
+                {
+                    lastReport = now;
+                    shared.ReportProgress(L"");
+                }
+                if (shared.canceled.load()) break;
             }
-
-            bool isDir = (header.Flags & RHDF_DIRECTORY) != 0 || (norm.back() == L'\\');
-
-            if (hasFilter)
-            {
-                std::wstring checkNorm = safeRelative;
-                while (!checkNorm.empty() && checkNorm.back() == L'\\') checkNorm.pop_back();
-                bool match = false;
-                for (const auto& tgt : targetSet)
-                {
-                    if (checkNorm == tgt || checkNorm.rfind(tgt + L"\\", 0) == 0)
-                    {
-                        match = true;
-                        break;
-                    }
-                }
-                if (!match)
-                {
-                    dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
-                    continue;
-                }
-            }
-
-            std::wstring outRelative = safeRelative;
-            if (!stripPrefix.empty())
-            {
-                std::wstring normPrefix = PathHelper::Normalize(stripPrefix);
-                while (!normPrefix.empty() && normPrefix.back() == L'\\') normPrefix.pop_back();
-
-                if (outRelative == normPrefix)
-                {
-                    outRelative = PathHelper::GetFileName(normPrefix);
-                }
-                else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
-                {
-                    outRelative = outRelative.substr(normPrefix.length() + 1);
-                }
-            }
-
-            std::wstring targetFullPath = PathHelper::Combine(destDir, outRelative);
-
-            if (isDir)
-            {
-                PathHelper::EnsureDirectoryExists(targetFullPath);
-                dll.RARProcessFileW(hArc, RAR_SKIP, NULL, NULL);
-                continue;
-            }
-
-            PathHelper::EnsureDirectoryExists(PathHelper::GetDirectory(targetFullPath));
-            ctx.currentFile = PathHelper::GetFileName(targetFullPath);
-
-            int res = dll.RARProcessFileW(hArc, RAR_EXTRACT, NULL, const_cast<wchar_t*>(targetFullPath.c_str()));
-            if (res != ERAR_SUCCESS)
-            {
-                if (res == ERAR_BAD_PASSWORD || res == ERAR_MISSING_PASSWORD)
-                {
-                    if (outErrorMessage) *outErrorMessage = L"암호가 일치하지 않거나 누락되었습니다.";
-                }
-                else
-                {
-                    if (outErrorMessage) *outErrorMessage = L"파일 추출 실패: " + ctx.currentFile;
-                }
-                success = false;
-                break;
-            }
-
-            ctx.processedFiles++;
+            for (auto& t : workers) if (t.joinable()) t.join();
+            for (char r : results) if (!r) success = false;
         }
 
-        dll.RARCloseArchive(hArc);
+        if (success && onProgress)
+        {
+            shared.ReportFinal();
+        }
 
-        if (ctx.canceled)
+        if (shared.canceled.load())
         {
             if (outErrorMessage) *outErrorMessage = L"사용자에 의해 작업이 취소되었습니다.";
+            return false;
+        }
+        if (!success && shared.hasError)
+        {
+            if (outErrorMessage) *outErrorMessage = shared.firstError;
             return false;
         }
 
@@ -539,12 +756,16 @@ namespace EasyZip
             return false;
         }
 
+        UnrarSharedState shared;
+        shared.hWndOwner = hWndOwner;
+        shared.archivePath = archivePath;
+        shared.onProgress = onProgress;
+        shared.isCanceled = isCanceled;
+        shared.startTime = std::chrono::steady_clock::now();
+        shared.lastProgressTime = shared.startTime;
+
         UnrarContext ctx;
-        ctx.hWndOwner = hWndOwner;
-        ctx.archivePath = archivePath;
-        ctx.onProgress = onProgress;
-        ctx.isCanceled = isCanceled;
-        ctx.startTime = std::chrono::steady_clock::now();
+        ctx.shared = &shared;
 
         RAROpenArchiveDataEx arcData = { 0 };
         arcData.ArcNameW = const_cast<wchar_t*>(archivePath.c_str());
@@ -564,23 +785,25 @@ namespace EasyZip
 
         while (dll.RARReadHeaderEx(hArc, &header) == ERAR_SUCCESS)
         {
-            if (isCanceled && isCanceled())
+            if (shared.canceled.load() || (isCanceled && isCanceled()))
             {
-                ctx.canceled = true;
+                shared.canceled.store(true);
                 break;
             }
 
+            ctx.currentFile = PathHelper::GetFileName(PathHelper::Normalize(header.FileNameW));
             int res = dll.RARProcessFileW(hArc, RAR_TEST, NULL, NULL);
             if (res != ERAR_SUCCESS)
             {
                 success = false;
                 break;
             }
+            memset(&header, 0, sizeof(header));
         }
 
         dll.RARCloseArchive(hArc);
 
-        if (ctx.canceled)
+        if (shared.canceled.load())
         {
             if (outErrorMessage) *outErrorMessage = L"사용자에 의해 작업이 취소되었습니다.";
             return false;

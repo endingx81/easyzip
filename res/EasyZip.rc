@@ -148,16 +148,22 @@ BEGIN
     CONTROL         "7-Zip (.7z)", IDC_CHK_EXT_7Z, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 52, 75, 12
     CONTROL         "RAR (.rar)", IDC_CHK_EXT_RAR, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 195, 52, 70, 12
     CONTROL         "ALZ (.alz)", IDC_CHK_EXT_ALZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 270, 52, 60, 12
-    CONTROL         "EGG (.egg)", IDC_CHK_EXT_EGG, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 74, 70, 12
-    CONTROL         "TAR (.tar)", IDC_CHK_EXT_TAR, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 74, 75, 12
-    CONTROL         "GZ / TGZ (.gz)", IDC_CHK_EXT_GZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 195, 74, 70, 12
-    CONTROL         "BZ2 (.bz2)", IDC_CHK_EXT_BZ2, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 270, 74, 60, 12
-    CONTROL         "XZ (.xz)", IDC_CHK_EXT_XZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 96, 70, 12
-    CONTROL         "ISO (.iso)", IDC_CHK_EXT_ISO, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 96, 75, 12
-    LTEXT           "※ Windows 11: 아래 버튼을 눌러 기본 앱을 EasyZip으로 지정하세요.", IDC_LBL_WIN11_HINT, 30, 120, 290, 12, SS_LEFTNOWORDWRAP
-    PUSHBUTTON      "전체 선택", IDC_BTN_SELECT_ALL_ASSOC, 30, 142, 50, 16
-    PUSHBUTTON      "전체 해제", IDC_BTN_CLEAR_ALL_ASSOC, 86, 142, 50, 16
-    PUSHBUTTON      "Windows 11 기본 앱 설정 열기...", IDC_BTN_WIN11_DEFAULT_APPS, 146, 142, 170, 16
+    CONTROL         "EGG (.egg)", IDC_CHK_EXT_EGG, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 72, 70, 12
+    CONTROL         "TAR (.tar)", IDC_CHK_EXT_TAR, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 72, 75, 12
+    CONTROL         "GZ (.gz)", IDC_CHK_EXT_GZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 195, 72, 70, 12
+    CONTROL         "BZ2 (.bz2)", IDC_CHK_EXT_BZ2, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 270, 72, 60, 12
+    CONTROL         "XZ (.xz)", IDC_CHK_EXT_XZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 92, 70, 12
+    CONTROL         "ISO (.iso)", IDC_CHK_EXT_ISO, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 92, 75, 12
+    CONTROL         "CAB (.cab)", IDC_CHK_EXT_CAB, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 195, 92, 70, 12
+    CONTROL         "TGZ (.tgz)", IDC_CHK_EXT_TGZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 270, 92, 65, 12
+    CONTROL         "TBZ2 (.tbz2)", IDC_CHK_EXT_TBZ2, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 112, 75, 12
+    CONTROL         "TXZ (.txz)", IDC_CHK_EXT_TXZ, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 110, 112, 75, 12
+    CONTROL         "분할 (.001)", IDC_CHK_EXT_001, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 195, 112, 70, 12
+    LTEXT           "※ 체크한 파일 형식만 EasyZip으로 연결합니다. [선택 연결]을 누르면 바로 적용됩니다.", IDC_LBL_WIN11_HINT, 30, 132, 300, 12, SS_LEFTNOWORDWRAP
+    PUSHBUTTON      "전체 선택", IDC_BTN_SELECT_ALL_ASSOC, 30, 154, 50, 16
+    PUSHBUTTON      "전체 해제", IDC_BTN_CLEAR_ALL_ASSOC, 86, 154, 50, 16
+    PUSHBUTTON      "선택 연결", IDC_BTN_CONNECT_SELECTED, 146, 154, 70, 16
+    PUSHBUTTON      "기본 앱 설정", IDC_BTN_WIN11_DEFAULT_APPS, 222, 154, 94, 16
 
     // Tab 1: Shell Integration
     GROUPBOX        "윈도우 탐색기 우클릭 메뉴 연동", IDC_GRP_SHELL, 20, 34, 320, 160
@@ -206,8 +212,8 @@ END
 
 // Version Info
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,2,7,0
-PRODUCTVERSION  1,2,7,0
+FILEVERSION     1,4,0,0
+PRODUCTVERSION  1,4,0,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 #ifdef _DEBUG
 FILEFLAGS       VS_FF_DEBUG
@@ -224,12 +230,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ai-open.kr"
             VALUE "FileDescription",  "EasyZip High Performance Archiver"
-            VALUE "FileVersion",      "1.2.7.0"
+            VALUE "FileVersion",      "1.4.0.0"
             VALUE "InternalName",     "EasyZip"
             VALUE "LegalCopyright",   "Copyright (C) 2026 ai-open.kr. All rights reserved."
             VALUE "OriginalFilename", "EasyZip.exe"
             VALUE "ProductName",      "EasyZip"
-            VALUE "ProductVersion",   "1.2.7.0"
+            VALUE "ProductVersion",   "1.4.0.0"
         END
     END
     BLOCK "VarFileInfo"

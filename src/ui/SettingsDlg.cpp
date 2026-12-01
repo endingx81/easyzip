@@ -13,9 +13,49 @@ namespace EasyZip
         IDC_GRP_ASSOC,
         IDC_CHK_EXT_ZIP, IDC_CHK_EXT_7Z, IDC_CHK_EXT_RAR, IDC_CHK_EXT_ALZ, IDC_CHK_EXT_EGG,
         IDC_CHK_EXT_TAR, IDC_CHK_EXT_GZ, IDC_CHK_EXT_BZ2, IDC_CHK_EXT_XZ, IDC_CHK_EXT_ISO,
+        IDC_CHK_EXT_CAB, IDC_CHK_EXT_TGZ, IDC_CHK_EXT_TBZ2, IDC_CHK_EXT_TXZ, IDC_CHK_EXT_001,
         IDC_LBL_WIN11_HINT,
-        IDC_BTN_SELECT_ALL_ASSOC, IDC_BTN_CLEAR_ALL_ASSOC, IDC_BTN_WIN11_DEFAULT_APPS
+        IDC_BTN_SELECT_ALL_ASSOC, IDC_BTN_CLEAR_ALL_ASSOC, IDC_BTN_CONNECT_SELECTED, IDC_BTN_WIN11_DEFAULT_APPS
     };
+
+    // Apply the checked extensions as EasyZip defaults (UserChoice hash, so
+    // Windows 11 accepts them immediately) and unregister the unchecked ones.
+    // Returns the number of extensions that failed to connect.
+    static int ApplySelectedAssociations(HWND hDlg, std::wstring& failedList)
+    {
+        struct AssocItem { int id; const wchar_t* ext; };
+        static const AssocItem items[] = {
+            { IDC_CHK_EXT_ZIP, L".zip" }, { IDC_CHK_EXT_7Z,  L".7z" },
+            { IDC_CHK_EXT_RAR, L".rar" }, { IDC_CHK_EXT_ALZ, L".alz" },
+            { IDC_CHK_EXT_EGG, L".egg" }, { IDC_CHK_EXT_TAR, L".tar" },
+            { IDC_CHK_EXT_GZ,  L".gz" },  { IDC_CHK_EXT_BZ2, L".bz2" },
+            { IDC_CHK_EXT_XZ,  L".xz" },  { IDC_CHK_EXT_ISO, L".iso" },
+            { IDC_CHK_EXT_CAB, L".cab" }, { IDC_CHK_EXT_TGZ, L".tgz" },
+            { IDC_CHK_EXT_TBZ2, L".tbz2" }, { IDC_CHK_EXT_TXZ, L".txz" },
+            { IDC_CHK_EXT_001, L".001" },
+        };
+
+        int failed = 0;
+        failedList.clear();
+        for (const auto& item : items)
+        {
+            if (IsDlgButtonChecked(hDlg, item.id) == BST_CHECKED)
+            {
+                if (!FileAssociation::SetDefaultForExtension(item.ext))
+                {
+                    failed++;
+                    if (!failedList.empty()) failedList += L", ";
+                    failedList += item.ext;
+                }
+            }
+            else
+            {
+                FileAssociation::UnregisterExtension(item.ext);
+            }
+        }
+        FileAssociation::RefreshShellIcons();
+        return failed;
+    }
 
     static const int s_tab1Controls[] = {
         IDC_GRP_SHELL,
@@ -95,6 +135,11 @@ namespace EasyZip
             CheckDlgButton(hDlg, IDC_CHK_EXT_BZ2, FileAssociation::IsExtensionRegistered(L".bz2") ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_EXT_XZ,  FileAssociation::IsExtensionRegistered(L".xz")  ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_EXT_ISO, FileAssociation::IsExtensionRegistered(L".iso") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_CAB, FileAssociation::IsExtensionRegistered(L".cab") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_TGZ, FileAssociation::IsExtensionRegistered(L".tgz") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, FileAssociation::IsExtensionRegistered(L".tbz2") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, FileAssociation::IsExtensionRegistered(L".txz") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_001, FileAssociation::IsExtensionRegistered(L".001") ? BST_CHECKED : BST_UNCHECKED);
 
             // Tab 1: Shell Integration
             CheckDlgButton(hDlg, IDC_CHK_ENABLE_SHELL_MENU, AppSettings::Instance().GetEnableShellMenu() ? BST_CHECKED : BST_UNCHECKED);
@@ -144,6 +189,11 @@ namespace EasyZip
                 CheckDlgButton(hDlg, IDC_CHK_EXT_BZ2, BST_CHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_XZ,  BST_CHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_ISO, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_CAB, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TGZ, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_001, BST_CHECKED);
                 return TRUE;
 
             case IDC_BTN_CLEAR_ALL_ASSOC:
@@ -157,53 +207,50 @@ namespace EasyZip
                 CheckDlgButton(hDlg, IDC_CHK_EXT_BZ2, BST_UNCHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_XZ,  BST_UNCHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_ISO, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_CAB, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TGZ, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_001, BST_UNCHECKED);
                 return TRUE;
+
+            case IDC_BTN_CONNECT_SELECTED:
+            {
+                // Connect ONLY the checked extensions (UserChoice hash, so it
+                // applies immediately on Windows 11, Bandizip-style).
+                std::wstring failedList;
+                int failed = ApplySelectedAssociations(hDlg, failedList);
+
+                if (failed == 0)
+                {
+                    MessageBoxW(hDlg, L"선택한 파일 형식이 EasyZip으로 연결되었습니다.",
+                                L"EasyZip", MB_OK | MB_ICONINFORMATION);
+                }
+                else
+                {
+                    std::wstring msg = L"일부 파일 형식을 연결하지 못했습니다: " + failedList +
+                        L"\n\nWindows 기본 앱 설정에서 직접 지정해주세요.";
+                    if (MessageBoxW(hDlg, msg.c_str(), L"EasyZip",
+                                    MB_OKCANCEL | MB_ICONWARNING) == IDOK)
+                    {
+                        FileAssociation::OpenWindowsDefaultAppsSettings();
+                    }
+                }
+                return TRUE;
+            }
 
             case IDC_BTN_WIN11_DEFAULT_APPS:
             {
-                auto saveAssoc = [&](int id, const wchar_t* ext) {
-                    if (IsDlgButtonChecked(hDlg, id) == BST_CHECKED)
-                        FileAssociation::RegisterExtension(ext);
-                    else
-                        FileAssociation::UnregisterExtension(ext);
-                };
-                saveAssoc(IDC_CHK_EXT_ZIP, L".zip");
-                saveAssoc(IDC_CHK_EXT_7Z,  L".7z");
-                saveAssoc(IDC_CHK_EXT_RAR, L".rar");
-                saveAssoc(IDC_CHK_EXT_ALZ, L".alz");
-                saveAssoc(IDC_CHK_EXT_EGG, L".egg");
-                saveAssoc(IDC_CHK_EXT_TAR, L".tar");
-                saveAssoc(IDC_CHK_EXT_GZ,  L".gz");
-                saveAssoc(IDC_CHK_EXT_BZ2, L".bz2");
-                saveAssoc(IDC_CHK_EXT_XZ,  L".xz");
-                saveAssoc(IDC_CHK_EXT_ISO, L".iso");
-                FileAssociation::RefreshShellIcons();
-
+                // Fallback: open the Windows Default Apps settings page.
                 FileAssociation::OpenWindowsDefaultAppsSettings();
                 return TRUE;
             }
 
             case IDOK:
             {
-                // Save associations
-                auto saveAssoc = [&](int id, const wchar_t* ext) {
-                    if (IsDlgButtonChecked(hDlg, id) == BST_CHECKED)
-                        FileAssociation::RegisterExtension(ext);
-                    else
-                        FileAssociation::UnregisterExtension(ext);
-                };
-
-                saveAssoc(IDC_CHK_EXT_ZIP, L".zip");
-                saveAssoc(IDC_CHK_EXT_7Z,  L".7z");
-                saveAssoc(IDC_CHK_EXT_RAR, L".rar");
-                saveAssoc(IDC_CHK_EXT_ALZ, L".alz");
-                saveAssoc(IDC_CHK_EXT_EGG, L".egg");
-                saveAssoc(IDC_CHK_EXT_TAR, L".tar");
-                saveAssoc(IDC_CHK_EXT_GZ,  L".gz");
-                saveAssoc(IDC_CHK_EXT_BZ2, L".bz2");
-                saveAssoc(IDC_CHK_EXT_XZ,  L".xz");
-                saveAssoc(IDC_CHK_EXT_ISO, L".iso");
-                FileAssociation::RefreshShellIcons();
+                // Save associations (checked = EasyZip default via UserChoice hash)
+                std::wstring failedList;
+                ApplySelectedAssociations(hDlg, failedList);
 
                 // Save shell & general settings
                 bool enableShell = (IsDlgButtonChecked(hDlg, IDC_CHK_ENABLE_SHELL_MENU) == BST_CHECKED);

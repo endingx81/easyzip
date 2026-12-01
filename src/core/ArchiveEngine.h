@@ -16,6 +16,9 @@ namespace EasyZip
         std::wstring fullPath;          // Normalized relative path in archive (e.g. "work/document.pdf")
         bool isDirectory = false;
         bool isEncrypted = false;
+        // Solid archive member (RAR/7z): files share one compression stream, so
+        // parallel extraction must fall back to sequential for these archives.
+        bool isSolid = false;
         uint64_t uncompressedSize = 0;
         uint64_t compressedSize = 0;
         FILETIME lastModified = { 0, 0 };

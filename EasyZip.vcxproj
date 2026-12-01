@@ -115,6 +115,7 @@ copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" 
     <ClInclude Include="src\core\BatchCoordinator.h" />
     <ClInclude Include="src\core\EncodingHelper.h" />
     <ClInclude Include="src\core\FileAssociation.h" />
+    <ClInclude Include="src\core\UserChoiceHash.h" />
     <ClInclude Include="src\core\PathHelper.h" />
     <ClInclude Include="src\core\SevenZipEngine.h" />
     <ClInclude Include="src\core\UnEggEngine.h" />
@@ -134,6 +135,7 @@ copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" 
     <ClCompile Include="src\core\BatchCoordinator.cpp" />
     <ClCompile Include="src\core\EncodingHelper.cpp" />
     <ClCompile Include="src\core\FileAssociation.cpp" />
+    <ClCompile Include="src\core\UserChoiceHash.cpp" />
     <ClCompile Include="src\core\PathHelper.cpp" />
     <ClCompile Include="src\core\SevenZipEngine.cpp" />
     <ClCompile Include="src\core\UnEggEngine.cpp" />

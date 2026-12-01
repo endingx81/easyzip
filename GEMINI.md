@@ -199,6 +199,34 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **방지 원칙**:
   1. 압축 해제 루프 내부에서는 시간(`msElapsed >= 60ms`) 및 바이트(`processedBytes >= 2MB`) 기반 스로틀링을 필수로 적용하여 초당 최대 16회 수준으로만 UI를 갱신할 것.
   2. 디스크 쓰기 시 `FILE_FLAG_SEQUENTIAL_SCAN` 플래그를 적용하여 Windows 커널의 순차적 캐시 프리페칭을 극대화할 것.
+- **추가 실수 (2026-12-01, v1.2.8)**: 위와 동일한 미스로틀링 버그가 `UnrarEngine`에도 그대로 있었음. `UCM_PROCESSDATA` 콜백이 압축 해제 블록마다 `onProgress`를 호출했는데 스로틀링이 전혀 없어, 54GB RAR(`F:\downloads\download (1).rar`) 풀 때 EasyZip 1시간 vs Bandizip 8분으로 벌어짐. libarchive 경로만 고치고 RAR 경로는 빠뜨린 것.
+  - **수정**: `UnrarEngine`의 `UCM_PROCESSDATA`에 100ms/2MB 스로틀링 + 완료 시 강제 최종 갱신 적용 (취소 체크는 매 콜백 그대로 유지). `ProgressDlg::UpdateProgress`에도 50ms 안전망 스로틀 추가 (완료 갱신은 항상 통과).
+  - **교훈**: 스로틀링 같은 횡단 관심사는 엔진별로 따로 고치지 말고, 모든 엔진이 거치는 공통 지점(`ProgressDlg::UpdateProgress`)에도 반드시 안전망을 둘 것.
+
+### ⚡ 병렬(멀티스레드) 압축 해제 원칙 (2026-12-01, v1.3.0)
+- **배경**: 54GB RAR(`F:\downloads\download (1).rar`, 223,257개 파일, RAR5 비솔리드) 풀 때 스로틀링만으로는 1시간→여전히 느림. 사용자 요구: "멀티 쓰레드, 자체 모듈제작" + "rar뿐아니고 모든 압축해제에 적용가능하면 적용할 것".
+- **설계**:
+  1. **RAR (`UnrarEngine`)**: 파일 목록을 읽어 솔리드 여부 확인 (`RHDF_SOLID=0x10`). 비솔리드 + 파일 8개 이상이면 스레드 수 = min(하드웨어 코어, 16, 파일 수)개 워커. 각 워커가 자기 UnRAR 핸들을 열고 자기 구간(연속 인덱스)만 추출. 솔리드 아카이브는 순차 유지 (공유 압축 스트림이라 워커가 구간 앞부분을 중복 압축 해제하게 됨).
+  2. **libarchive 경로 (`ArchiveEngine`, ZIP/TAR/ISO/CAB 등)**: 병렬은 `archive_filter_code(a,0) == ARCHIVE_FILTER_NONE` 이고 포맷이 7ZIP이 아닐 때만. tar.gz/bz2/xz는 단일 스트림이라 병렬 불가 → 순차 유지. 암호는 호출 스레드에서 1회만 묻고 워커는 저장된 암호만 사용 (워커 스레드에서 UI 프롬프트 금지 — `LibarchiveWorkerPassphraseCallback`은 프롬프트 없음).
+  3. **7z (`SevenZipEngine`)**: 7za.exe 자체가 LZMA2 압축 해제에 멀티스레드를 이미 사용하므로 단일 프로세스 유지. 멀티 프로세스 7z는 후속 과제.
+- **실제 실수 — 워커 스레드 UI 콜백 데드락**: 첫 병렬 테스트에서 파일 13개(워커당 1개) 추출 후 멈춤. 원인: MainWindow가 UI 스레드에서 추출을 동기 호출하고 `join()`으로 대기하는데, 워커가 `onProgress` → `ProgressDlg::UpdateProgress` → `SendDlgItemMessageW`로 UI 스레드가 소유한 다이얼로그에 메시지를 보내 UI 스레드가 워커를 기다리고 워커가 UI 스레드를 기다리는 교착.
+  - **수정**: 병렬 모드에서는 워커가 원자 카운터(atomic)만 갱신하고, 호출(UI) 스레드가 `MsgWaitForMultipleObjects(50ms, QS_ALLINPUT)` + `PeekMessageW` 펌프로 대기하며 100ms마다 직접 `ReportProgress` 호출. 순차 모드는 기존처럼 콜백에서 직접 보고 (`reportFromCallback` 플래그로 구분).
+- **실제 실수 — 디버그 로그 제거 시 정규식 과다 삭제**: 임시 `DbgLog` 제거용 정규식(`^.*DbgLog\(.*$`)이 여러 줄짜리 `DbgLog(...)` 호출의 첫 줄만 지우고 연속 줄을 남겨 `error C2059: 구문 오류: ')'` 빌드 실패 발생. **교훈**: 여러 줄 호출이 있는 함수는 정규식으로 지우지 말고, 호출 단위로 직접 확인할 것.
+- **실제 실수 — PowerShell `Start-Process -ArgumentList` 경로 분리**: 공백/괄호 포함 경로(`F:\downloads\download (1).rar`)를 `-ArgumentList`로 넘기면 공백에서 잘려 `F:\downloads\download`로 인식되어 1.1초 만에 0개 파일로 종료됨. **PC 테스트 실행은 반드시 `cmd /c ""<exe>" -xd "<path>""` 형태로 할 것.**
+- **실제 실수 — PowerShell `&` 연산자는 GUI 앱을 기다리지 않음**: `& EasyZip.exe -xd ...`는 즉시 반환하므로 뒤에 파일 개수를 세면 0개로 나옴. **테스트는 `cmd /c`로 실행하고, 완료 후 별도로 파일 개수를 확인할 것.**
+- **검증 결과 (2026-12-01)**: 54GB RAR 병렬 12스레드 — 4분 만에 129,881개 파일 / 47.8GB 추출 → 전체 88.2GB 기준 약 7~8분 예상 (기존 1시간, Bandizip 8분과 동급). ZIP 병렬 — 500개 파일 / 1GB 테스트 ZIP 500/500개 정확히 추출 확인. 디버그 로그는 제거 완료, 버전 1.3.0.
+
+### 🔗 원클릭 파일 연결 (UserChoice Hash) 원칙 (2026-12-02, v1.4.0)
+- **배경**: Windows 10/11에서 기본 앱은 `HKCU\...\Explorer\FileExts\<.ext>\UserChoice`의 ProgId + **Hash**로 관리됨. Hash는 확장자 + 사용자 SID + ProgId + UserChoice 키 최종 쓰기 시간(분 단위 절삭) + 고정 문자열("User Choice set via Windows User Experience {D18B6DD5-6124-4341-9318-804003BAFA0B}")을 소문자로 이어붙여 MD5 후 두 개의 스크램블 함수로 섞어 Base64한 값. Hash 없이 ProgId만 쓰면 윈도우가 변조로 보고 연결을 초기화함 — 그래서 기존 `RegisterExtension`(ProgId 등록만)으로는 윈도우 11에서 기본 앱이 안 됐고, 사용자가 설정 앱에서 직접 골라야 했음. 반디집은 이 Hash 알고리즘을 직접 구현해서 한 번 클릭으로 전부 연결함.
+- **구현** (`src/core/UserChoiceHash.{h,cpp}` — Mozilla `WindowsUserChoice.cpp` / PS-SFTA / SetUserFTA 공개 알고리즘을 포팅, `bcrypt.lib` + `crypt32.lib` 링크, `NT_SUCCESS`는 `<winternl.h>` 필요):
+  1. `GenerateHash` — 위 알고리즘 그대로 (입력 문자열은 null 종단자 포함 UTF-16 바이트로 MD5, 8바이트 블록 단위 처리, 불완전한 꼬리 블록 무시).
+  2. `SetUserChoice` — UserChoice 키 삭제 후 재생성 (키 ACL이 Set Value를 거부하므로), ProgId 쓰기 → 최종 쓰기 시간 읽기 → Hash 계산 → Hash 쓰기 → `IsHashValid`로 검증, 분 경계 넘기면 최대 5회 재시도.
+  3. `FileAssociation::SetDefaultForExtension` — `RegisterExtension`(ProgId 등록) + `SetUserChoice(EasyZip.Archive)`.
+  4. `FileAssociation::IsExtensionRegistered` — 이제 UserChoice ProgId만 보고 판단 (HKCU\Software\Classes 폴백 제거 — 그건 기본 앱이 아니라 ProgId 매핑이라 체크박스가 "연결됨"으로 잘못 표시됐음).
+- **UI** (설정 > 파일 연결 탭, `IDD_SETTINGS`): 체크박스로 고른 형식만 연결하는 **"선택 연결" 버튼** (작게, 70×16) 추가. 기존 "Windows 11 기본 앱 설정 열기..." 버튼은 **"기본 앱 설정"으로 짧게 줄여 작게 유지** (폴백으로 설정 앱 열기만 함). 확인(IDOK)도 체크된 형식에 `SetDefaultForExtension` 적용. **최초 실행** 시 이미 `MainWindow`에서 `.zip` 미연결이면 설정 다이얼로그(파일 연결 탭)를 띄우므로, 첫 실행에 바로 선택 연결창이 뜸.
+- **검증 결과 (2026-12-02, 실제 PC Windows 11 24H2)**: 공개 테스트 벡터(`.3g2`, SID `S-1-5-21-819709642-920330688-1657285119-500`, `WMP11.AssocFile.3G2`, FILETIME `01d4d98267246000`) → `PCCqEmkvW2Y=` **일치**. 실제 `.alz`에 `SetUserChoice` → ProgId `EasyZip.Archive` + Hash `cexhpoUiBwM=` 기록, `IsHashValid` **true**. 즉 클래식 v1 Hash가 이 PC(24H2)에서 그대로 통함. **주의**: 24H2의 `UserChoiceLatest`(머신 바인딩 Hash)가 활성화된 PC에서는 v1 Hash가 무시될 수 있음 — 연결이 안 풀리면 그게 원인일 가능성 있음. UCPD.sys는 .pdf/.http/.https만 보호하고 압축파일 확장자는 대상이 아니므로 레지스트리 쓰기 자체는 됨.
+- **실제 실수 — `NT_SUCCESS` 식별자 없음**: 처음에 `<winternl.h>`를 빼먹어 `error C3861: 'NT_SUCCESS'` 빌드 실패. **교훈**: BCrypt 코드를 쓸 때는 `<winternl.h>`를 함께 포함할 것.
+- **실제 실수 — 연결 목록에 5개 형식 누락 (2026-12-02)**: `GetSupportedExtensions()`에는 15개(.zip .7z .rar .alz .egg .tar .gz .tgz .bz2 .tbz2 .xz .txz .iso .cab .001)가 다 있는데, 설정 다이얼로그 체크박스는 10개만 있었음. `.001`(7za로 분할 압축 해제), `.cab`/`.tgz`/`.tbz2`/`.txz`(libarchive)가 풀리는데도 연결 목록에 없어서 사용자가 지적. **교훈**: 지원하는 형식을 추가/확인할 때는 백엔드(`GetSupportedExtensions`, 엔진 디스패치)와 설정 UI 체크박스 목록을 함께 확인할 것. 5개 체크박스 추가 (4행 그리드로 재배치, "GZ / TGZ (.gz)" 라벨은 "GZ (.gz)"로 정리 — .tgz는 별도 체크박스). 버전은 그대로 1.4.0 (UI 누락 수정).
 
 ### 🧩 다운로드 중단/손상된 아카이브(Truncated) 감지 및 명확한 오류 안내 원칙
 - **실제 실수**: 다운로드가 중단된 대용량 파일(예: 9.28GB 선언, 5.32GB만 수신)을 풀 때 libarchive가 파일 끝에서 `ARCHIVE_EOF`를 반환하자, 선언된 크기 대비 턱없이 부족하게 풀렸음에도 불구하고 성공으로 오인하여 경고 없이 종료됨.
