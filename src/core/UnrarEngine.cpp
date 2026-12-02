@@ -368,6 +368,7 @@ namespace EasyZip
             entry.isDirectory = (header.Flags & RHDF_DIRECTORY) != 0 || (!norm.empty() && norm.back() == L'\\');
             entry.isEncrypted = (header.Flags & RHDF_ENCRYPTED) != 0;
             entry.isSolid = (header.Flags & RHDF_SOLID) != 0;
+            entry.isSplit = (header.Flags & (RHDF_SPLITBEFORE | RHDF_SPLITAFTER)) != 0;
             entry.uncompressedSize = (static_cast<uint64_t>(header.UnpSizeHigh) << 32) | header.UnpSize;
             entry.compressedSize = (static_cast<uint64_t>(header.PackSizeHigh) << 32) | header.PackSize;
 
@@ -536,7 +537,11 @@ namespace EasyZip
                 }
                 else
                 {
-                    shared.SetError(L"파일 추출 실패: " + ctx.currentFile);
+                    // Include the UnRAR error code (ERAR_EOPEN=15: next volume
+                    // not found, ERAR_BAD_DATA=12: CRC error, ERAR_EREAD=18, etc.)
+                    // so a failure can be diagnosed instead of guessed at.
+                    shared.SetError(L"파일 추출 실패: " + ctx.currentFile +
+                        L" (UnRAR 오류 코드: " + std::to_wstring(res) + L")");
                 }
                 ok = false;
                 break;
@@ -613,9 +618,11 @@ namespace EasyZip
         uint64_t totalBytes = 0;
         uint32_t totalFiles = 0;
         bool anySolid = false;
+        bool anySplit = false;
         for (const auto& e : entries)
         {
             if (e.isSolid) anySolid = true;
+            if (e.isSplit) anySplit = true;
             if (hasFilter)
             {
                 std::wstring norm = e.fullPath;
@@ -645,7 +652,12 @@ namespace EasyZip
         // archives share one compression stream, so workers would redundantly
         // decompress everything before their range). Small archives stay sequential.
         unsigned threadCount = 1;
-        if (!anySolid && totalFiles >= 8)
+        // Multi-volume (split) archives extract sequentially: a file that
+        // spans volumes (e.g. audio.rpf across part05-part12) needs volume
+        // switches, and parallel workers that each skip through the same
+        // volumes to reach their range fail the switch (ERAR_EOPEN).
+        // WinRAR/Bandizip also extract multi-volume archives sequentially.
+        if (!anySolid && !anySplit && totalFiles >= 8)
         {
             unsigned hw = std::thread::hardware_concurrency();
             if (hw == 0) hw = 4;

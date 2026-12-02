@@ -19,6 +19,12 @@ namespace EasyZip
         // Solid archive member (RAR/7z): files share one compression stream, so
         // parallel extraction must fall back to sequential for these archives.
         bool isSolid = false;
+        // Split file member (RAR multi-volume): the file spans several volume
+        // files (RHDF_SPLITBEFORE/RHDF_SPLITAFTER). Parallel extraction must
+        // fall back to sequential for these archives too: each worker would
+        // have to skip through the same volumes to reach its range, and volume
+        // switching during parallel skip/extract fails (e.g. audio.rpf).
+        bool isSplit = false;
         uint64_t uncompressedSize = 0;
         uint64_t compressedSize = 0;
         FILETIME lastModified = { 0, 0 };
