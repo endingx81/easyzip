@@ -514,3 +514,12 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 
 
 
+
+
+## v1.4.1 멀티볼륨 RAR 압축 해제 실패 수정 (2026-12-02)
+- **⭐ ~200GB 분할 RAR 압축 해제 실패 (사용자 보고)**: `F:\downloads\Game.part01.rar` (part01~42, 총 ~208GB, 압축 해제 시 ~224GB) 압축 해제가 `audio.rpf`에서 실패. 반디집으로는 같은 파일이 풀림. 오류 메시지: `파일 추출 실패: audio.rpf`.
+- **원인**: 병렬 추출 + 멀티볼륨. 아카이브가 non-solid이고 파일이 8개 이상이면 워커 스레드 여러 개가 각자 핸들을 열고 자기 범위까지 파일을 건너뜀. 볼륨을 넘나드는 파일(예: audio.rpf가 part05~12에 걸쳐 있음)을 건너뛰거나 추출할 때 볼륨 전환이 실패 (ERAR_EOPEN). 분할 파일은 RHDF_SPLITBEFORE/RHDF_SPLITAFTER 플래그로 구분됨.
+- **수정**: (1) `ArchiveEntry`에 `bool isSplit` 추가, `ReadEntries`에서 `RHDF_SPLITBEFORE | RHDF_SPLITAFTER`로 설정. (2) `ExtractSelected`에서 분할 파일이 하나라도 있으면 `threadCount=1`로 강제 (순차 추출 — WinRAR/반디집과 동일 방식). (3) 추출 실패 시 UnRAR 오류 코드를 함께 표시 (`파일 추출 실패: audio.rpf (UnRAR 오류 코드: 15)` — ERAR_EOPEN=15: 다음 볼륨을 못 찾음, ERAR_BAD_DATA=12: CRC 오류, ERAR_EREAD=18 등).
+- **테스트 (사용자 지시: 전체 압축풀기 테스트 금지, ~10%까지만 확인)**: 콘솔 테스트 프로그램(`D:\tmp\eztest\test_extract.cpp`, EasyZip의 UnrarEngine을 직접 호출, 10%에서 취소)으로 검증. 결과: 전체 224,001,114,630 bytes 중 22,401,776,291 bytes (10.0%)까지 오류 없이 진행. audio.rpf가 2.40%부터 9.59%까지 정상 처리됨 (audio.rpf는 ~17GB 이상짜리 대용량 파일로 볼륨 여러 개에 걸쳐 있음). anim.rpf 4,407,626,384 bytes가 디스크에 완전 추출됨. 취소는 '사용자에 의해 작업이 취소되었습니다'로 정상 종료 (에러 아님). 테스트 출력은 `D:\tmp\eztest\out`에 있음 (정리 시 삭제).
+- **빌드**: EasyZip.exe 707,584 bytes, v1.4.1.0, 오류 0개. Setup `EasyZipSetup.exe` 7,306,101 bytes + `EasyZipSetup.zip` 7,038,807 bytes (프로젝트 폴더 + `~/workspace/` 복사본). GitHub 릴리즈 v1.4.1 배포 완료 (커밋 4516671, 태그 v1.4.1, 릴리즈 id 465699983, 에셋 2개). **주의**: EasyZip은 Setup 파일명이 버전 없이 고정(`EasyZipSetup.exe`)이라 프로젝트 폴더에 복사한 뒤 옛날 파일을 `del`하면 새 파일이 지워짐 — v1.4.1 작업 때 실수로 지웠다가 다시 복사함. 고정 이름 파일은 del하지 말 것.
+- **PENDING USER TEST**: v1.4.1 설치 후 `F:\downloads\Game.part01.rar` 전체 압축 해제 → audio.rpf 포함 전부 풀리는지 확인. (F: 여유 공간 ~197GB — 전체 압축 해제 시 ~224GB 필요하니 공간 확인 필요.)
