@@ -523,3 +523,14 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **테스트 (사용자 지시: 전체 압축풀기 테스트 금지, ~10%까지만 확인)**: 콘솔 테스트 프로그램(`D:\tmp\eztest\test_extract.cpp`, EasyZip의 UnrarEngine을 직접 호출, 10%에서 취소)으로 검증. 결과: 전체 224,001,114,630 bytes 중 22,401,776,291 bytes (10.0%)까지 오류 없이 진행. audio.rpf가 2.40%부터 9.59%까지 정상 처리됨 (audio.rpf는 ~17GB 이상짜리 대용량 파일로 볼륨 여러 개에 걸쳐 있음). anim.rpf 4,407,626,384 bytes가 디스크에 완전 추출됨. 취소는 '사용자에 의해 작업이 취소되었습니다'로 정상 종료 (에러 아님). 테스트 출력은 `D:\tmp\eztest\out`에 있음 (정리 시 삭제).
 - **빌드**: EasyZip.exe 707,584 bytes, v1.4.1.0, 오류 0개. Setup `EasyZipSetup.exe` 7,306,101 bytes + `EasyZipSetup.zip` 7,038,807 bytes (프로젝트 폴더 + `~/workspace/` 복사본). GitHub 릴리즈 v1.4.1 배포 완료 (커밋 4516671, 태그 v1.4.1, 릴리즈 id 465699983, 에셋 2개). **주의**: EasyZip은 Setup 파일명이 버전 없이 고정(`EasyZipSetup.exe`)이라 프로젝트 폴더에 복사한 뒤 옛날 파일을 `del`하면 새 파일이 지워짐 — v1.4.1 작업 때 실수로 지웠다가 다시 복사함. 고정 이름 파일은 del하지 말 것.
 - **PENDING USER TEST**: v1.4.1 설치 후 `F:\downloads\Game.part01.rar` 전체 압축 해제 → audio.rpf 포함 전부 풀리는지 확인. (F: 여유 공간 ~197GB — 전체 압축 해제 시 ~224GB 필요하니 공간 확인 필요.)
+
+### ⚡ 병렬 압축 해제 워커 스레드 균등 분배 및 `results` 배열 미사용 슬롯 거짓 실패(`일부 파일 압축 풀기 실패`) 방지 원칙 (v1.4.2)
+- **실제 실수**:
+  - `ArchiveEngine::ExtractSelected`와 `UnrarEngine::ExtractSelected`에서 병렬 해제 시 `chunk = (totalFiles + threadCount - 1) / threadCount` 올림 분배를 사용하고 `std::vector<char> results(threadCount, 0)`으로 초기화함.
+  - 예컨대 12스레드 PC에서 37개 파일 압축 해제 시 `chunk = 4`가 되어 `0~9번` 스레드 10개만 생성되고 `10~11번`은 `startIdx(40) >= 37`로 `break`되어 스레드가 생성되지 않음.
+  - 이 때문에 미생성된 `results[10]`, `results[11]` 값이 그대로 `0`으로 남아, 모든 37개 파일이 정상 해제되었음에도 `success = false`가 되어 `"일부 파일 압축 풀기 실패"` 오류 팝업이 뜨는 치명적 결함이 발생함.
+- **방지 원칙**:
+  1. 병렬 워커 분배 시 올림 청크 대신 **몫/나머지 균등 분배(`base = totalFiles / threadCount`, `rem = totalFiles % threadCount`)**를 적용하여 `threadCount <= totalFiles` 조건에서 모든 스레드에 최소 1개 이상의 파일이 빈틈없이 배정되도록 할 것.
+  2. `results` 배열은 초기값을 `1`로 두거나 실제 생성된 워커(`workers.size()`)에 대해서만 성공 여부를 집계하여 미생성 슬롯으로 인한 거짓 실패가 원천적으로 불가능하게 할 것.
+  3. `MsgWaitForMultipleObjects(..., TRUE, 50, QS_ALLINPUT)` 루프에서는 `WaitForMultipleObjects(..., TRUE, 0) == WAIT_OBJECT_0`를 함께 검사하여, 모든 워커 완료 후 UI 메시지 부재로 50ms씩 추가 대기하는 현상을 방지할 것.
+  4. `CreateFileW`가 `INVALID_HANDLE_VALUE`를 반환할 때 조용히 `continue`하지 말고 실제 파일 경로와 `GetLastError()` 코드를 오류 목록에 명시적으로 기록할 것.

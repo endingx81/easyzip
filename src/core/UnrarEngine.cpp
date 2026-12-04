@@ -694,14 +694,16 @@ namespace EasyZip
             // avoids worker threads SendMessage-ing UI controls owned by the
             // join()ing UI thread (which deadlocks).
             shared.reportFromCallback = false;
-            uint32_t chunk = (totalFiles + threadCount - 1) / threadCount;
+            uint32_t base = totalFiles / threadCount;
+            uint32_t rem = totalFiles % threadCount;
             std::vector<std::thread> workers;
-            std::vector<char> results(threadCount, 0);
+            std::vector<char> results(threadCount, 1);
             for (unsigned i = 0; i < threadCount; ++i)
             {
-                uint32_t startIdx = i * chunk;
-                uint32_t endIdx = std::min<uint32_t>(startIdx + chunk, totalFiles);
-                if (startIdx >= totalFiles) break;
+                uint32_t startIdx = i * base + std::min<uint32_t>(i, rem);
+                uint32_t count = base + (i < rem ? 1 : 0);
+                uint32_t endIdx = startIdx + count;
+                if (count == 0) break;
                 workers.emplace_back([&, i, startIdx, endIdx]() {
                     results[i] = ExtractRangeWorker(dll, shared, archivePath, destDir, targetSet, hasFilter, stripPrefix, startIdx, endIdx) ? 1 : 0;
                 });
@@ -714,7 +716,11 @@ namespace EasyZip
             {
                 DWORD res = MsgWaitForMultipleObjects(
                     static_cast<DWORD>(handles.size()), handles.data(), TRUE, 50, QS_ALLINPUT);
-                if (res == WAIT_OBJECT_0) break; // all workers finished
+                if (res == WAIT_OBJECT_0 ||
+                    WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), TRUE, 0) == WAIT_OBJECT_0)
+                {
+                    break; // all workers finished
+                }
                 // Pump window messages so the dialog (Cancel button etc.) stays alive.
                 MSG msg;
                 while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
