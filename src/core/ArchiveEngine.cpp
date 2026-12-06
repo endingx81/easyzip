@@ -1631,7 +1631,7 @@ namespace EasyZip
         uint32_t totalFiles = static_cast<uint32_t>(filesToPack.size());
         auto startTime = std::chrono::steady_clock::now();
 
-        std::vector<char> buffer(512 * 1024); // 512KB chunk buffer
+        std::vector<char> buffer(4 * 1024 * 1024); // 4MB high-speed chunk buffer
 
         for (const auto& item : filesToPack)
         {

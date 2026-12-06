@@ -83,31 +83,55 @@ namespace EasyZip
         RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Folder\\shell\\EasyZip.FastZip");
     }
 
-    static void RegisterCompressVerbs(bool enable)
+    static void RegisterCompressVerbs(bool enableCompress, bool enableFastZip)
     {
         CleanStaticShellVerbs();
-        if (!enable) return;
+        if (!enableCompress && !enableFastZip) return;
 
         std::wstring exePath = PathHelper::GetExePath();
         std::wstring iconVal = L"\"" + exePath + L"\",0";
 
-        // 1. Files: HKCU\Software\Classes\*\shell\EasyZip.Compress
-        RegisterShellVerb(
-            L"Software\\Classes\\*",
-            L"EasyZip.Compress",
-            L"EasyZip으로 압축하기(&C)...",
-            L"\"" + exePath + L"\" -c \"%1\"",
-            iconVal
-        );
+        if (enableCompress)
+        {
+            // 1. Files: HKCU\Software\Classes\*\shell\EasyZip.Compress
+            RegisterShellVerb(
+                L"Software\\Classes\\*",
+                L"EasyZip.Compress",
+                L"EasyZip으로 압축하기(&C)...",
+                L"\"" + exePath + L"\" -c \"%1\"",
+                iconVal
+            );
 
-        // 2. Directories: HKCU\Software\Classes\Directory\shell\EasyZip.Compress
-        RegisterShellVerb(
-            L"Software\\Classes\\Directory",
-            L"EasyZip.Compress",
-            L"EasyZip으로 압축하기(&C)...",
-            L"\"" + exePath + L"\" -c \"%V\"",
-            iconVal
-        );
+            // 2. Directories: HKCU\Software\Classes\Directory\shell\EasyZip.Compress
+            RegisterShellVerb(
+                L"Software\\Classes\\Directory",
+                L"EasyZip.Compress",
+                L"EasyZip으로 압축하기(&C)...",
+                L"\"" + exePath + L"\" -c \"%V\"",
+                iconVal
+            );
+        }
+
+        if (enableFastZip)
+        {
+            // 3. Files: HKCU\Software\Classes\*\shell\EasyZip.FastZip
+            RegisterShellVerb(
+                L"Software\\Classes\\*",
+                L"EasyZip.FastZip",
+                L"EasyZip 빠른 압축 (0% ZIP)(&Q)",
+                L"\"" + exePath + L"\" -cz \"%1\"",
+                iconVal
+            );
+
+            // 4. Directories: HKCU\Software\Classes\Directory\shell\EasyZip.FastZip
+            RegisterShellVerb(
+                L"Software\\Classes\\Directory",
+                L"EasyZip.FastZip",
+                L"EasyZip 빠른 압축 (0% ZIP)(&Q)",
+                L"\"" + exePath + L"\" -cz \"%V\"",
+                iconVal
+            );
+        }
     }
 
     static void RegisterSingleProgId(const std::wstring& progId, const std::wstring& desc, const std::wstring& exePath)
@@ -444,7 +468,7 @@ namespace EasyZip
         AppSettings::Instance().Save();
         CleanLegacyShellExtension();
         RegisterNewFolderVerb(AppSettings::Instance().GetMenuNewFolder());
-        RegisterCompressVerbs(AppSettings::Instance().GetMenuCompress());
+        RegisterCompressVerbs(AppSettings::Instance().GetMenuCompress(), AppSettings::Instance().GetMenuFastZip());
         BlockWindowsDefaultZipMenu(true);
 
         // Update all ProgIDs with current settings (ExtractSmart, ExtractHere, ExtractFolder)
@@ -463,7 +487,7 @@ namespace EasyZip
     {
         CleanLegacyShellExtension();
         RegisterNewFolderVerb(false);
-        RegisterCompressVerbs(false);
+        RegisterCompressVerbs(false, false);
         BlockWindowsDefaultZipMenu(false);
 
         // Delete extract verbs from EasyZip.Archive

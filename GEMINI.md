@@ -34,22 +34,21 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   - **방지 원칙**:
     1. 도구 설치 후 필요한 환경 변수 갱신, 바이너리 검증, 후속 작업은 **에이전트가 직접 실행(`run_command`)하여 사용자가 곧바로 쓸 수 있는 상태로 완결**해 둘 것.
     2. 사용자에게 터미널 명령어를 안내할 때는 IDE 재시작 전까지 환경 변수가 상속되지 않는 문제를 감안하여 **무조건 검증된 절대 경로**를 기본으로 제공할 것.
-- **배포 산출물 중복 생성(`EasyZipSetup.exe` vs `EasyZip_Setup.exe`) 및 버전 미갱신 절대 금지**:
-  - **실제 실수**: 과거 릴리스 파일명에 언더스코어(`EasyZip_Setup.exe`)가 섞여 있었다는 이유로, 표준 명칭인 `EasyZipSetup.exe` 외에 `EasyZip_Setup.exe`를 임의로 복사 생성하여 동일한 설치 파일 2개가 중복으로 배포 폴더와 릴리스에 올라가게 만듦.
+- **배포 산출물 중복 생성 금지 및 버전 포함 명칭 통일**:
   - **방지 원칙**:
-    1. 설치 파일은 변형 파일명(언더스코어 등)을 일절 허용하지 않으며, 무조건 공식 표준 명칭인 **`EasyZipSetup.exe` 딱 1개**만 단일 생성 및 업로드할 것.
-    2. 압축 프로그램(EasyZip)은 셸 메뉴 및 확장자 연결이 핵심이므로 비실용적인 무설치 포터블 대신, 브라우저의 `.exe` 직접 다운로드 차단 경고를 회피할 수 있는 **`EasyZipSetup.zip`**(`EasyZipSetup.exe` 압축본)을 표준 압축 배포본으로 제공할 것.
-    3. 배포 폴더와 릴리스에는 항상 표준 바이너리 2개(**`EasyZipSetup.exe`** 1개, **`EasyZipSetup.zip`** 1개)만 정갈하게 유지할 것.
+    1. 설치 파일과 압축 파일명에는 반드시 버전 번호(`EasyZip_v<버전>_Setup.exe`, `EasyZip_v<버전>_Setup.zip`)를 포함하고, 구버전 파일은 정리해 최신 1세트만 유지할 것.
+    2. 압축 프로그램(EasyZip)은 셸 메뉴 및 확장자 연결이 핵심이므로 비실용적인 무설치 포터블 대신, 브라우저의 `.exe` 직접 다운로드 차단 경고를 회피할 수 있는 **`EasyZip_v<버전>_Setup.zip`**(`EasyZip_v<버전>_Setup.exe` 압축본)을 표준 압축 배포본으로 제공할 것.
+    3. 배포 폴더와 릴리스에는 항상 표준 바이너리 2개(**`EasyZip_v<버전>_Setup.exe`** 1개, **`EasyZip_v<버전>_Setup.zip`** 1개)만 정갈하게 유지할 것.
     4. 코드/리소스 수정 및 배포가 발생하면 반드시 시맨틱 버저닝(SemVer) 규칙에 따라 버전 번호를 명확히 상향(`v1.0.0` ➡️ `v1.0.1`)하여 릴리스할 것.
 - **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
   - **실제 실수**: 설치 프로그램(Setup.exe) 생성 지시를 받았을 때, 프로젝트 환경에 구축된 자체 빌더를 확인하지 않고 Inno Setup(`iscc`), NSIS(`makensis`) 등 엉뚱한 외부 도구를 찾으며 헤매고 시간을 지체함. 동일 워크스페이스 그룹(`D:\coding\visualstudio\easyinstall`)에 전용 인스톨러 빌더가 이미 완성되어 있음에도 이를 즉시 활용하지 못함.
   - **방지 원칙 (표준 배포 패키징 파이프라인)**:
     1. **단일 설치 파일 빌더 절대 경로**:  
-       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<출력경로>\EasyZipSetup.exe" -n "EasyZip" -v "<버전>" -p "ai-open.kr" -m "EasyZip.exe"`
+       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.exe" -n "EasyZip" -v "<버전>" -p "ai-open.kr" -m "EasyZip.exe"`
        > [!CAUTION]
        > **단일 파일 vs 폴더 패키징 맹점 방지**: DLL(`EasyZipShell.dll` 등) 동적 의존 파일이 있는 프로젝트에서 `-i`에 단일 `exe` 경로만 전달하면 부속 파일들이 패키징에서 전부 누락됨. 따라서 반드시 **바이너리 전체가 빌드된 폴더(`bin\Release`)를 `-i`로 전달**하여 모든 종속 파일이 100% 동봉되도록 할 것!
-    2. **설치 파일 압축 아카이브(EasyZipSetup.zip) 생성**:  
-       `powershell -Command "Compress-Archive -Path '<출력경로>\EasyZipSetup.exe' -DestinationPath '<출력경로>\EasyZipSetup.zip' -Force"`
+    2. **설치 파일 압축 아카이브(EasyZip_v<버전>_Setup.zip) 생성**:  
+       `powershell -Command "Compress-Archive -Path '<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.exe' -DestinationPath '<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.zip' -Force"`
     3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
     4. **인스톨러(Setup.exe)의 기존 프로세스 감지 시 대상 디렉터리 종속 맹점 방지 원칙**:
        - `findRunningProcesses`에서 프로세스를 감지할 때 단순히 `targetDir` 내부 경로만 검사하면, 사용자가 포터블 폴더, 개발/빌드 폴더, 혹은 이전 경로에서 실행 중인 동일 프로그램을 감지하지 못하고 그냥 지나쳐 창이 닫히지 않고 설치되는 결함이 발생함.
@@ -534,3 +533,13 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   2. `results` 배열은 초기값을 `1`로 두거나 실제 생성된 워커(`workers.size()`)에 대해서만 성공 여부를 집계하여 미생성 슬롯으로 인한 거짓 실패가 원천적으로 불가능하게 할 것.
   3. `MsgWaitForMultipleObjects(..., TRUE, 50, QS_ALLINPUT)` 루프에서는 `WaitForMultipleObjects(..., TRUE, 0) == WAIT_OBJECT_0`를 함께 검사하여, 모든 워커 완료 후 UI 메시지 부재로 50ms씩 추가 대기하는 현상을 방지할 것.
   4. `CreateFileW`가 `INVALID_HANDLE_VALUE`를 반환할 때 조용히 `continue`하지 말고 실제 파일 경로와 `GetLastError()` 코드를 오류 목록에 명시적으로 기록할 것.
+
+### ⚡ 우클릭 '빠른 압축 (0% ZIP)' (`EasyZip.FastZip`) 등록·설정 연동 및 폴더명 점(`.`) 보존 원칙 (v1.4.5)
+- **실제 실수 및 누락**:
+  - `main.cpp`의 `-cz`(`PerformFastZip`), `AppSettings::GetMenuFastZip()`, `IDC_CHK_MENU_FAST_ZIP` ID는 존재했으나 `FileAssociation::RegisterCompressVerbs`가 `EasyZip.Compress`만 등록하고 `EasyZip.FastZip`을 등록하지 않아 탐색기 우클릭 메뉴에 아예 노출되지 않음.
+  - `SettingsDlg`와 `EasyZip.rc`에서도 해당 체크박스 컨트롤이 빠져 있었으며, `PerformFastZip`도 무압축(0%)이 아니라 기본 압축 레벨 `5`(Deflate)로 실행되고 있었음.
+  - 또한 단일 대상 압축명 산출 시 폴더에도 `GetFileNameWithoutExtension`을 그대로 적용하면 `Sample.Project.v1.0` 같은 점 포함 폴더명이 `.0`이 잘린 `Sample.Project.v1.zip`으로 생성되는 결함이 있었음.
+- **방지 원칙**:
+  1. 셸 컨텍스트 메뉴 항목 추가 시 반드시 **레지스트리 동사 등록(`FileAssociation`) ↔ `AppSettings` 저장 ↔ `EasyZip.rc` / `SettingsDlg` UI 노출 ↔ 기존 설치 업그레이드 시 `MainWindow` 자동 등록 동기화** 4단계가 완결되어야 함.
+  2. 빠른 압축(`-cz`)은 사용자 기대대로 **압축률 0%(무압축 `Store`) ZIP**으로 실행하고, 단일 항목이 폴더(`DirectoryExists`)인 경우 확장자 제거 대신 `GetFileName`으로 폴더명을 그대로 보존할 것.
+

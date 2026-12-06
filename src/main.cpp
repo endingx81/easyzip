@@ -148,7 +148,9 @@ static void PerformFastZip(const std::vector<std::wstring>& sources)
     std::wstring baseName;
     if (sources.size() == 1)
     {
-        baseName = PathHelper::GetFileNameWithoutExtension(sources[0]);
+        baseName = PathHelper::DirectoryExists(sources[0])
+            ? PathHelper::GetFileName(sources[0])
+            : PathHelper::GetFileNameWithoutExtension(sources[0]);
     }
     else
     {
@@ -161,21 +163,26 @@ static void PerformFastZip(const std::vector<std::wstring>& sources)
 
     std::wstring destArchive = PathHelper::GetUniqueFilePath(parentDir, baseName, L".zip");
 
-    ProgressDlg progress(NULL, L"빠른 ZIP 압축 - " + PathHelper::GetFileName(destArchive));
+    ProgressDlg progress(NULL, L"빠른 ZIP 압축 (무압축 0%) - " + PathHelper::GetFileName(destArchive));
     progress.Show();
 
     std::wstring errMsg;
-    ArchiveEngine::Compress(
+    bool ok = ArchiveEngine::Compress(
         sources,
         destArchive,
         L"zip",
-        5,
+        0,
         L"",
         [&](const ProgressInfo& info) { progress.UpdateProgress(info); },
         [&]() { return progress.IsCanceled(); },
         &errMsg);
 
     progress.Close();
+
+    if (!ok && !errMsg.empty() && !progress.IsCanceled())
+    {
+        MessageBoxW(NULL, (L"압축 중 오류가 발생했습니다:\n\n" + errMsg).c_str(), L"EasyZip - 빠른 압축 알림", MB_OK | MB_ICONWARNING);
+    }
 }
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow)

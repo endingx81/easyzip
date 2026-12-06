@@ -5,6 +5,9 @@
 #include "CompressDlg.h"
 #include "SettingsDlg.h"
 #include "AppSettings.h"
+#include "../../../common/AiOpenUpdater.h"
+
+constexpr UINT WM_AIOPEN_UPDATE_AVAIL = WM_APP + 77;
 #include "FileAssociation.h"
 #include "OleDropSource.h"
 #include "PasswordDlg.h"
@@ -112,6 +115,18 @@ namespace EasyZip
                 SettingsDlg::Show(m_hWnd);
             }
             AppSettings::Instance().SetFirstRunDone(true);
+        }
+        else if (AppSettings::Instance().GetEnableShellMenu() && AppSettings::Instance().GetMenuFastZip())
+        {
+            HKEY hFastZip = NULL;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\*\\shell\\EasyZip.FastZip", 0, KEY_READ, &hFastZip) != ERROR_SUCCESS)
+            {
+                FileAssociation::RegisterShellMenu();
+            }
+            else
+            {
+                RegCloseKey(hFastZip);
+            }
         }
 
         return true;
@@ -1360,6 +1375,10 @@ namespace EasyZip
 
                 case IDM_CODEPAGE_CP1252:
                     pThis->SetCodepage("CP1252", IDM_CODEPAGE_CP1252);
+                    return 0;
+
+                case IDM_HELP_UPDATE:
+                    AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easyzip", L"EasyZip", L"1.4.4");
                     return 0;
 
                 case IDM_HELP_ABOUT:

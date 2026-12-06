@@ -65,7 +65,8 @@ namespace EasyZip
         IDC_CHK_MENU_EXTRACT_SMART,
         IDC_CHK_MENU_EXTRACT_HERE,
         IDC_CHK_MENU_EXTRACT_FOLDER,
-        IDC_CHK_MENU_COMPRESS
+        IDC_CHK_MENU_COMPRESS,
+        IDC_CHK_MENU_FAST_ZIP
     };
 
     static const int s_tab2Controls[] = {
@@ -148,6 +149,7 @@ namespace EasyZip
             CheckDlgButton(hDlg, IDC_CHK_MENU_EXTRACT_HERE, AppSettings::Instance().GetMenuExtractHere() ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_MENU_EXTRACT_FOLDER, AppSettings::Instance().GetMenuExtractFolder() ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_MENU_COMPRESS, AppSettings::Instance().GetMenuCompress() ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_MENU_FAST_ZIP, AppSettings::Instance().GetMenuFastZip() ? BST_CHECKED : BST_UNCHECKED);
 
             // Tab 2: General Options
             CheckDlgButton(hDlg, IDC_CHK_DEF_OPEN_FOLDER, AppSettings::Instance().GetOpenFolderAfterExtract() ? BST_CHECKED : BST_UNCHECKED);
@@ -260,6 +262,7 @@ namespace EasyZip
                 AppSettings::Instance().SetMenuExtractHere(IsDlgButtonChecked(hDlg, IDC_CHK_MENU_EXTRACT_HERE) == BST_CHECKED);
                 AppSettings::Instance().SetMenuExtractFolder(IsDlgButtonChecked(hDlg, IDC_CHK_MENU_EXTRACT_FOLDER) == BST_CHECKED);
                 AppSettings::Instance().SetMenuCompress(IsDlgButtonChecked(hDlg, IDC_CHK_MENU_COMPRESS) == BST_CHECKED);
+                AppSettings::Instance().SetMenuFastZip(IsDlgButtonChecked(hDlg, IDC_CHK_MENU_FAST_ZIP) == BST_CHECKED);
 
                 if (enableShell)
                 {
