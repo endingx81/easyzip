@@ -49,6 +49,7 @@
 #define IDM_CODEPAGE_CP1252         1056
 
 #define IDM_HELP_ABOUT              1040
+#define IDM_HELP_UPDATE             1041
 
 // Toolbar Control IDs
 #define IDC_TOOLBAR                 2001
@@ -121,6 +122,9 @@
 #define IDC_CHK_DEF_OPEN_FOLDER     5041
 #define IDC_CMB_DEF_FORMAT          5042
 #define IDC_CMB_DEF_LEVEL           5043
+#define IDC_CHK_AUTO_UPDATE         5046
+#define IDC_BTN_CHECK_UPDATE        5047
+#define IDC_LBL_CURRENT_VERSION     5048
 
 // Password Prompt Dialog
 #define IDC_EDT_INPUT_PASSWORD      6001

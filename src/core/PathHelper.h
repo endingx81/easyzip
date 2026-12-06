@@ -33,6 +33,7 @@ namespace EasyZip
         
         static std::wstring GetExePath();
         static std::wstring GetExeDirectory();
+        static std::wstring GetAppVersion();
         
         static std::wstring FormatFileSize(uint64_t bytes);
         static std::wstring FormatSpeed(double bytesPerSec);

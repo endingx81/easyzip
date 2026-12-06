@@ -129,6 +129,11 @@ namespace EasyZip
             }
         }
 
+        if (AppSettings::Instance().GetAutoUpdate())
+        {
+            AiOpenUpdater::CheckInBackground(m_hWnd, WM_AIOPEN_UPDATE_AVAIL, L"easyzip", PathHelper::GetAppVersion());
+        }
+
         return true;
     }
 
@@ -1378,7 +1383,7 @@ namespace EasyZip
                     return 0;
 
                 case IDM_HELP_UPDATE:
-                    AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easyzip", L"EasyZip", L"1.4.4");
+                    AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easyzip", L"EasyZip", PathHelper::GetAppVersion());
                     return 0;
 
                 case IDM_HELP_ABOUT:
@@ -1428,6 +1433,17 @@ namespace EasyZip
                 }
             }
             break;
+
+        case WM_AIOPEN_UPDATE_AVAIL:
+        {
+            wchar_t* verStr = reinterpret_cast<wchar_t*>(lParam);
+            if (verStr) free(verStr);
+            if (IsWindow(hWnd))
+            {
+                AiOpenUpdater::CheckAndUpdateAsync(hWnd, L"easyzip", L"EasyZip", PathHelper::GetAppVersion());
+            }
+            return 0;
+        }
 
         case WM_DESTROY:
             PostQuitMessage(0);

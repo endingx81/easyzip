@@ -37,6 +37,7 @@ namespace EasyZip
 
         m_firstRunDone = (GetPrivateProfileIntW(L"General", L"FirstRunDone", 0, ini.c_str()) != 0);
         m_openFolderAfterExtract = (GetPrivateProfileIntW(L"General", L"OpenFolderAfterExtract", 0, ini.c_str()) != 0);
+        m_autoUpdate = (GetPrivateProfileIntW(L"General", L"AutoUpdate", 1, ini.c_str()) != 0);
         
         wchar_t buf[64];
         GetPrivateProfileStringW(L"General", L"DefaultFormat", L"zip", buf, _countof(buf), ini.c_str());
@@ -65,6 +66,7 @@ namespace EasyZip
 
         WritePrivateProfileStringW(L"General", L"FirstRunDone", m_firstRunDone ? L"1" : L"0", ini.c_str());
         WritePrivateProfileStringW(L"General", L"OpenFolderAfterExtract", m_openFolderAfterExtract ? L"1" : L"0", ini.c_str());
+        WritePrivateProfileStringW(L"General", L"AutoUpdate", m_autoUpdate ? L"1" : L"0", ini.c_str());
         WritePrivateProfileStringW(L"General", L"DefaultFormat", m_defaultFormat.c_str(), ini.c_str());
         WritePrivateProfileStringW(L"General", L"DefaultLevel", std::to_wstring(m_defaultLevel).c_str(), ini.c_str());
         WritePrivateProfileStringW(L"General", L"DefaultThreads", std::to_wstring(m_defaultThreads).c_str(), ini.c_str());

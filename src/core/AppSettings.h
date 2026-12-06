@@ -16,6 +16,9 @@ namespace EasyZip
         bool GetOpenFolderAfterExtract() const { return m_openFolderAfterExtract; }
         void SetOpenFolderAfterExtract(bool value) { m_openFolderAfterExtract = value; Save(); }
 
+        bool GetAutoUpdate() const { return m_autoUpdate; }
+        void SetAutoUpdate(bool value) { m_autoUpdate = value; Save(); }
+
         const std::wstring& GetDefaultFormat() const { return m_defaultFormat; }
         void SetDefaultFormat(const std::wstring& fmt) { m_defaultFormat = fmt; Save(); }
 
@@ -66,6 +69,7 @@ namespace EasyZip
 
         bool m_firstRunDone = false;
         bool m_openFolderAfterExtract = false;
+        bool m_autoUpdate = true;
         std::wstring m_defaultFormat = L"zip";
         int m_defaultLevel = 5;
         int m_defaultThreads = 0;

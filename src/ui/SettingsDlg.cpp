@@ -1,7 +1,9 @@
 #include "SettingsDlg.h"
 #include "AppSettings.h"
 #include "FileAssociation.h"
+#include "PathHelper.h"
 #include "res/resource.h"
+#include "../../../common/AiOpenUpdater.h"
 #include <commctrl.h>
 #include <uxtheme.h>
 
@@ -71,7 +73,10 @@ namespace EasyZip
 
     static const int s_tab2Controls[] = {
         IDC_GRP_GENERAL,
-        IDC_CHK_DEF_OPEN_FOLDER
+        IDC_CHK_DEF_OPEN_FOLDER,
+        IDC_CHK_AUTO_UPDATE,
+        IDC_LBL_CURRENT_VERSION,
+        IDC_BTN_CHECK_UPDATE
     };
 
     void SettingsDlg::Show(HWND hParent)
@@ -153,6 +158,9 @@ namespace EasyZip
 
             // Tab 2: General Options
             CheckDlgButton(hDlg, IDC_CHK_DEF_OPEN_FOLDER, AppSettings::Instance().GetOpenFolderAfterExtract() ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_AUTO_UPDATE, AppSettings::Instance().GetAutoUpdate() ? BST_CHECKED : BST_UNCHECKED);
+            std::wstring verText = L"현재 버전: v" + PathHelper::GetAppVersion();
+            SetDlgItemTextW(hDlg, IDC_LBL_CURRENT_VERSION, verText.c_str());
 
             SwitchTab(hDlg, 0);
             return TRUE;
@@ -248,6 +256,12 @@ namespace EasyZip
                 return TRUE;
             }
 
+            case IDC_BTN_CHECK_UPDATE:
+            {
+                AiOpenUpdater::CheckAndUpdateAsync(hDlg, L"easyzip", L"EasyZip", PathHelper::GetAppVersion());
+                return TRUE;
+            }
+
             case IDOK:
             {
                 // Save associations (checked = EasyZip default via UserChoice hash)
@@ -274,6 +288,7 @@ namespace EasyZip
                 }
 
                 AppSettings::Instance().SetOpenFolderAfterExtract(IsDlgButtonChecked(hDlg, IDC_CHK_DEF_OPEN_FOLDER) == BST_CHECKED);
+                AppSettings::Instance().SetAutoUpdate(IsDlgButtonChecked(hDlg, IDC_CHK_AUTO_UPDATE) == BST_CHECKED);
 
                 EndDialog(hDlg, IDOK);
                 return TRUE;

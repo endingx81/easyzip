@@ -554,4 +554,14 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   2. `Explorer\FileExts\<.ext>\OpenWithProgids` 내 `EasyZip.Archive` / `EasyZip.<ext>` 값을 삭제하고, `HKCU\Software\Classes\<.ext>` 기본값이 `EasyZip.`이면 `RegDeleteTreeW`로 하위 키 포함 완전 삭제할 것.
   3. `RegisterShellMenu()`에서 개별 `EasyZip.<ext>` ProgID는 현재 연결된 확장자(`IsExtensionRegistered`)에 대해서만 갱신할 것.
 
+### 🔄 자동 업데이트 설정 UI 연동 및 `VS_VERSION_INFO` 동적 버전 조회 원칙 (v1.4.7)
+- **실제 실수 및 누락**:
+  - `MainWindow.cpp`에 `WM_AIOPEN_UPDATE_AVAIL` 상수가 정의되어 있었으나 실제 `Initialize()` 시작 시 `AiOpenUpdater::CheckInBackground` 호출과 메시지 핸들러가 빠져 있어 자동 업데이트 확인이 전혀 동작하지 않았음.
+  - 또한 `IDM_HELP_UPDATE` 메뉴 호출부에서 버전 문자열을 `L"1.4.4"`로 하드코딩해 두어, 버전이 `1.4.5`, `1.4.6`으로 올라가도 업데이터가 구버전(`1.4.4`)으로 보고 오동작할 위험이 있었음.
+  - 환경설정 [일반 설정] 탭에도 자동 업데이트 켜기/끄기 체크박스와 업데이트 확인 버튼이 빠져 있었음.
+- **방지 원칙**:
+  1. 업데이터 및 버전 표시에 사용하는 버전 문자열은 절대 코드에 하드코딩하지 말고, `GetFileVersionInfoW` / `VerQueryValueW`를 사용하는 `PathHelper::GetAppVersion()`으로 `EasyZip.exe` 리소스(`VS_VERSION_INFO`)에서 직접 동적 조회할 것.
+  2. 환경설정 [일반 설정] 탭(`SettingsDlg`)과 `AppSettings`(`AutoUpdate`, 기본값 `1`)에 자동 업데이트 확인 여부 및 수동 확인 버튼을 제공하고, `MainWindow::Initialize`에서 `AutoUpdate`가 켜진 경우 `AiOpenUpdater::CheckInBackground`를 실행할 것.
+
+
 

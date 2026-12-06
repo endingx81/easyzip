@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "version.lib")
 
 namespace EasyZip
 {
@@ -549,6 +550,31 @@ namespace EasyZip
             return DeleteFileW(adsPath.c_str()) != FALSE;
         }
         return true;
+    }
+
+    std::wstring PathHelper::GetAppVersion()
+    {
+        std::wstring exePath = GetExePath();
+        DWORD handle = 0;
+        DWORD verSize = GetFileVersionInfoSizeW(exePath.c_str(), &handle);
+        if (verSize > 0)
+        {
+            std::vector<BYTE> verData(verSize);
+            if (GetFileVersionInfoW(exePath.c_str(), handle, verSize, verData.data()))
+            {
+                VS_FIXEDFILEINFO* pFileInfo = nullptr;
+                UINT len = 0;
+                if (VerQueryValueW(verData.data(), L"\\", reinterpret_cast<LPVOID*>(&pFileInfo), &len) &&
+                    pFileInfo && len >= sizeof(VS_FIXEDFILEINFO))
+                {
+                    WORD major = HIWORD(pFileInfo->dwProductVersionMS);
+                    WORD minor = LOWORD(pFileInfo->dwProductVersionMS);
+                    WORD build = HIWORD(pFileInfo->dwProductVersionLS);
+                    return std::to_wstring(major) + L"." + std::to_wstring(minor) + L"." + std::to_wstring(build);
+                }
+            }
+        }
+        return L"1.4.7";
     }
 }
 
