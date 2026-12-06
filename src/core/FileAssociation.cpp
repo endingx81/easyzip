@@ -433,6 +433,50 @@ namespace EasyZip
         return UserChoiceHash::IsHashValid(dotExt, userSid);
     }
 
+    static bool ReadRegSzValue(HKEY root, const std::wstring& subKey, const wchar_t* valueName, std::wstring& outVal)
+    {
+        HKEY hKey = NULL;
+        if (RegOpenKeyExW(root, subKey.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+
+        wchar_t buf[256] = { 0 };
+        DWORD bufBytes = sizeof(buf);
+        LONG res = RegQueryValueExW(hKey, valueName, NULL, NULL, reinterpret_cast<LPBYTE>(buf), &bufBytes);
+        RegCloseKey(hKey);
+        if (res == ERROR_SUCCESS)
+        {
+            outVal = buf;
+            return true;
+        }
+        return false;
+    }
+
+    static void DeleteUserChoiceIfOwned(const std::wstring& dotExt)
+    {
+        std::wstring fileExtsBase = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\" + dotExt;
+
+        // 1. Delete UserChoice when its ProgId points to EasyZip (key denies SetValue, so RegDeleteTreeW is required)
+        std::wstring ucProgId;
+        std::wstring ucKey = fileExtsBase + L"\\UserChoice";
+        if (ReadRegSzValue(HKEY_CURRENT_USER, ucKey, L"ProgId", ucProgId) &&
+            ucProgId.rfind(L"EasyZip.", 0) == 0)
+        {
+            RegDeleteTreeW(HKEY_CURRENT_USER, ucKey.c_str());
+        }
+
+        // 2. Delete UserChoiceLatest (Windows 11 24H2+) when its ProgId points to EasyZip
+        std::wstring uclProgId;
+        std::wstring uclKey = fileExtsBase + L"\\UserChoiceLatest";
+        if ((ReadRegSzValue(HKEY_CURRENT_USER, uclKey + L"\\ProgId", L"ProgId", uclProgId) ||
+             ReadRegSzValue(HKEY_CURRENT_USER, uclKey + L"\\ProgId", NULL, uclProgId)) &&
+            uclProgId.rfind(L"EasyZip.", 0) == 0)
+        {
+            RegDeleteTreeW(HKEY_CURRENT_USER, uclKey.c_str());
+        }
+    }
+
     bool FileAssociation::UnregisterExtension(const std::wstring& ext)
     {
         std::wstring dotExt = ext;
@@ -441,13 +485,29 @@ namespace EasyZip
         std::wstring cleanExt = dotExt.substr(1);
         std::wstring specificProgId = L"EasyZip." + cleanExt;
 
-        // Delete HKCU\Software\Classes\<dotExt> if it points to EasyZip
-        if (IsExtensionRegistered(dotExt))
+        // 1. Remove Windows 10/11 UserChoice / UserChoiceLatest if owned by EasyZip
+        DeleteUserChoiceIfOwned(dotExt);
+
+        // 2. Remove EasyZip ProgIds from Explorer\FileExts\<.ext>\OpenWithProgids
+        std::wstring fileExtsOwp = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\" + dotExt + L"\\OpenWithProgids";
+        HKEY hOwp = NULL;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, fileExtsOwp.c_str(), 0, KEY_WRITE, &hOwp) == ERROR_SUCCESS)
         {
-            std::wstring extKeyPath = L"Software\\Classes\\" + dotExt;
-            RegDeleteKeyW(HKEY_CURRENT_USER, extKeyPath.c_str());
+            RegDeleteValueW(hOwp, L"EasyZip.Archive");
+            RegDeleteValueW(hOwp, specificProgId.c_str());
+            RegCloseKey(hOwp);
         }
 
+        // 3. Delete HKCU\Software\Classes\<.ext> (including OpenWithProgids/OpenWithList/shell subkeys) if default points to EasyZip
+        std::wstring extKeyPath = L"Software\\Classes\\" + dotExt;
+        std::wstring classesProgId;
+        if (ReadRegSzValue(HKEY_CURRENT_USER, extKeyPath, NULL, classesProgId) &&
+            classesProgId.rfind(L"EasyZip.", 0) == 0)
+        {
+            RegDeleteTreeW(HKEY_CURRENT_USER, extKeyPath.c_str());
+        }
+
+        // 4. Delete specific ProgId key HKCU\Software\Classes\EasyZip.<ext>
         std::wstring progKeyPath = L"Software\\Classes\\" + specificProgId;
         RegDeleteTreeW(HKEY_CURRENT_USER, progKeyPath.c_str());
 
@@ -476,8 +536,11 @@ namespace EasyZip
         RegisterSingleProgId(L"EasyZip.Archive", L"EasyZip Archive", exePath);
         for (const auto& ext : GetSupportedExtensions())
         {
-            std::wstring cleanExt = (ext[0] == L'.') ? ext.substr(1) : ext;
-            RegisterSingleProgId(L"EasyZip." + cleanExt, L"EasyZip " + cleanExt + L" Archive", exePath);
+            if (IsExtensionRegistered(ext))
+            {
+                std::wstring cleanExt = (ext[0] == L'.') ? ext.substr(1) : ext;
+                RegisterSingleProgId(L"EasyZip." + cleanExt, L"EasyZip " + cleanExt + L" Archive", exePath);
+            }
         }
 
         RefreshShellIcons();

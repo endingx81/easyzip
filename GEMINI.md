@@ -543,3 +543,15 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
   1. 셸 컨텍스트 메뉴 항목 추가 시 반드시 **레지스트리 동사 등록(`FileAssociation`) ↔ `AppSettings` 저장 ↔ `EasyZip.rc` / `SettingsDlg` UI 노출 ↔ 기존 설치 업그레이드 시 `MainWindow` 자동 등록 동기화** 4단계가 완결되어야 함.
   2. 빠른 압축(`-cz`)은 사용자 기대대로 **압축률 0%(무압축 `Store`) ZIP**으로 실행하고, 단일 항목이 폴더(`DirectoryExists`)인 경우 확장자 제거 대신 `GetFileName`으로 폴더명을 그대로 보존할 것.
 
+### 🔗 Windows 10/11 확장자 연결 해제(`UnregisterExtension`) 시 `UserChoice` 삭제 및 `RegDeleteTreeW` 필수 원칙 (v1.4.6)
+- **실제 실수**:
+  - `FileAssociation::IsExtensionRegistered`는 `Explorer\FileExts\<.ext>\UserChoice\ProgId`를 읽어서 체크 상태를 판별하는 반면, `UnregisterExtension`은 `UserChoice`를 전혀 삭제하지 않음.
+  - 또한 `HKCU\Software\Classes\<.ext>` 삭제 시 빈 키만 지우는 `RegDeleteKeyW`를 호출하여 하위에 `OpenWithProgids`, `OpenWithList` 등이 있을 때 무조건 실패하고 `EasyZip.Archive` 기본값이 남음.
+  - 게다가 `RegisterShellMenu()`가 전체 확장자 목록을 돌며 해제된 `EasyZip.<ext>` ProgID까지 다시 생성하고 있었음.
+  - 그 결과 사용자가 설정창에서 `.iso` 체크를 해제하고 저장해도 설정창을 다시 열면 여전히 체크되어 있고 Windows에서도 EasyZip으로 열리는 결함이 발생함.
+- **방지 원칙**:
+  1. 확장자 연결 해제(`UnregisterExtension`) 시 반드시 `Explorer\FileExts\<.ext>\UserChoice`(및 Windows 11 24H2+ `UserChoiceLatest`)의 `ProgId`가 `EasyZip.`으로 시작할 때 `RegDeleteTreeW`로 삭제하여 Windows 기본 핸들러(예: `.iso` → `Windows.IsoFile`)로 즉시 복귀시킬 것.
+  2. `Explorer\FileExts\<.ext>\OpenWithProgids` 내 `EasyZip.Archive` / `EasyZip.<ext>` 값을 삭제하고, `HKCU\Software\Classes\<.ext>` 기본값이 `EasyZip.`이면 `RegDeleteTreeW`로 하위 키 포함 완전 삭제할 것.
+  3. `RegisterShellMenu()`에서 개별 `EasyZip.<ext>` ProgID는 현재 연결된 확장자(`IsExtensionRegistered`)에 대해서만 갱신할 것.
+
+
