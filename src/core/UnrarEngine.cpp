@@ -487,7 +487,7 @@ namespace EasyZip
             {
                 if (outRelative == normPrefix)
                 {
-                    outRelative = PathHelper::GetFileName(normPrefix);
+                    outRelative = isDir ? std::wstring() : PathHelper::GetFileName(normPrefix);
                 }
                 else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
                 {

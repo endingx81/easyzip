@@ -402,6 +402,20 @@ namespace EasyZip
         return true;
     }
 
+    static std::wstring ApplyStripPrefix(const std::wstring& safeRelative, const std::wstring& normPrefix, bool isDir)
+    {
+        if (normPrefix.empty()) return safeRelative;
+        if (safeRelative == normPrefix)
+        {
+            return isDir ? std::wstring() : PathHelper::GetFileName(normPrefix);
+        }
+        if (safeRelative.rfind(normPrefix + L"\\", 0) == 0)
+        {
+            return safeRelative.substr(normPrefix.length() + 1);
+        }
+        return safeRelative;
+    }
+
     bool ArchiveEngine::ExtractAll(
         const std::wstring& archivePath,
         const std::wstring& destDir,
@@ -410,10 +424,11 @@ namespace EasyZip
         std::wstring* outErrorMessage,
         const std::string& codepage,
         HWND hWndOwner,
-        const std::string& defaultPassphrase)
+        const std::string& defaultPassphrase,
+        const std::wstring& stripPrefix)
     {
         std::vector<std::wstring> emptyTargets;
-        return ExtractSelected(archivePath, destDir, emptyTargets, onProgress, isCanceled, outErrorMessage, codepage, hWndOwner, defaultPassphrase);
+        return ExtractSelected(archivePath, destDir, emptyTargets, onProgress, isCanceled, outErrorMessage, codepage, hWndOwner, defaultPassphrase, stripPrefix);
     }
 
     // Worker passphrase callback: returns the up-front resolved passphrase and
@@ -583,18 +598,7 @@ namespace EasyZip
                 if (!match) continue;
             }
 
-            std::wstring outRelative = safeRelative;
-            if (!normPrefix.empty())
-            {
-                if (outRelative == normPrefix)
-                {
-                    outRelative = PathHelper::GetFileName(normPrefix);
-                }
-                else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
-                {
-                    outRelative = outRelative.substr(normPrefix.length() + 1);
-                }
-            }
+            std::wstring outRelative = ApplyStripPrefix(safeRelative, normPrefix, isDir);
 
             std::wstring targetFullPath = PathHelper::Combine(destDir, outRelative);
 
@@ -1042,21 +1046,13 @@ namespace EasyZip
                 if (!match) continue;
             }
 
-            std::wstring outRelative = safeRelative;
+            std::wstring normPrefix;
             if (!stripPrefix.empty())
             {
-                std::wstring normPrefix = PathHelper::Normalize(stripPrefix);
+                normPrefix = PathHelper::Normalize(stripPrefix);
                 while (!normPrefix.empty() && normPrefix.back() == L'\\') normPrefix.pop_back();
-
-                if (outRelative == normPrefix)
-                {
-                    outRelative = PathHelper::GetFileName(normPrefix);
-                }
-                else if (outRelative.rfind(normPrefix + L"\\", 0) == 0)
-                {
-                    outRelative = outRelative.substr(normPrefix.length() + 1);
-                }
             }
+            std::wstring outRelative = ApplyStripPrefix(safeRelative, normPrefix, isDir);
 
             std::wstring targetFullPath = PathHelper::Combine(destDir, outRelative);
 

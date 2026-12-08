@@ -544,6 +544,47 @@ namespace EasyZip
             return false;
         }
 
+        if (!stripPrefix.empty())
+        {
+            std::wstring normPrefix = PathHelper::Normalize(stripPrefix);
+            while (!normPrefix.empty() && normPrefix.back() == L'\\') normPrefix.pop_back();
+
+            if (!normPrefix.empty())
+            {
+                std::wstring prefixRoot = PathHelper::Combine(destDir, normPrefix);
+                if (PathHelper::DirectoryExists(prefixRoot))
+                {
+                    std::wstring stagingDir = PathHelper::GetUniqueDirectoryPath(destDir, L"__ez_strip_tmp");
+                    if (MoveFileW(prefixRoot.c_str(), stagingDir.c_str()))
+                    {
+                        std::wstring normDest = PathHelper::Normalize(destDir);
+                        while (!normDest.empty() && normDest.back() == L'\\') normDest.pop_back();
+                        std::wstring curParent = PathHelper::GetDirectory(prefixRoot);
+                        while (!curParent.empty() && _wcsicmp(curParent.c_str(), normDest.c_str()) != 0)
+                        {
+                            if (!RemoveDirectoryW(curParent.c_str())) break;
+                            curParent = PathHelper::GetDirectory(curParent);
+                        }
+
+                        WIN32_FIND_DATAW fd;
+                        HANDLE hFind = FindFirstFileW(PathHelper::Combine(stagingDir, L"*").c_str(), &fd);
+                        if (hFind != INVALID_HANDLE_VALUE)
+                        {
+                            do
+                            {
+                                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+                                std::wstring srcItem = PathHelper::Combine(stagingDir, fd.cFileName);
+                                std::wstring dstItem = PathHelper::Combine(destDir, fd.cFileName);
+                                MoveFileExW(srcItem.c_str(), dstItem.c_str(), MOVEFILE_REPLACE_EXISTING);
+                            } while (FindNextFileW(hFind, &fd));
+                            FindClose(hFind);
+                        }
+                        RemoveDirectoryW(stagingDir.c_str());
+                    }
+                }
+            }
+        }
+
         return true;
     }
 

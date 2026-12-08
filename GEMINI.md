@@ -42,17 +42,17 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
     4. 코드/리소스 수정 및 배포가 발생하면 반드시 시맨틱 버저닝(SemVer) 규칙에 따라 버전 번호를 명확히 상향(`v1.0.0` ➡️ `v1.0.1`)하여 릴리스할 것.
 - **설치 프로그램(Setup.exe) 생성 시 외부 도구 탐색 낭비 금지 및 EasyInstall 표준 파이프라인 준수**:
   - **실제 실수**: 설치 프로그램(Setup.exe) 생성 지시를 받았을 때, 프로젝트 환경에 구축된 자체 빌더를 확인하지 않고 Inno Setup(`iscc`), NSIS(`makensis`) 등 엉뚱한 외부 도구를 찾으며 헤매고 시간을 지체함. 동일 워크스페이스 그룹(`D:\coding\visualstudio\easyinstall`)에 전용 인스톨러 빌더가 이미 완성되어 있음에도 이를 즉시 활용하지 못함.
-  - **방지 원칙 (표준 배포 패키징 파이프라인)**:
-    1. **단일 설치 파일 빌더 절대 경로**:  
-       `& "D:\coding\visualstudio\easyinstall\bin\Release\easyinstall.exe" -i "<입력_바이너리_또는_폴더>" -o "<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.exe" -n "EasyZip" -v "<버전>" -p "ai-open.kr" -m "EasyZip.exe"`
+  - **방지 원칙 (표준 배포 패키징 & 서버 배포 파이프라인)**:
+    1. **원스톱 패키징 실행 (`dist\` 출력 필수)**:  
+       `bin\Release\EasyZip.exe`를 `dist\EasyZip\EasyZip.exe`에 반영한 뒤:
+       `& "D:\coding\visualstudio\package_dist.ps1" -InputPath "D:\coding\visualstudio\easyzip\dist\EasyZip" -ProjectDir "D:\coding\visualstudio\easyzip" -Name "EasyZip" -Version "<버전>" -MainExe "EasyZip.exe"`
        > [!CAUTION]
-       > **단일 파일 vs 폴더 패키징 맹점 방지**: DLL(`EasyZipShell.dll` 등) 동적 의존 파일이 있는 프로젝트에서 `-i`에 단일 `exe` 경로만 전달하면 부속 파일들이 패키징에서 전부 누락됨. 따라서 반드시 **바이너리 전체가 빌드된 폴더(`bin\Release`)를 `-i`로 전달**하여 모든 종속 파일이 100% 동봉되도록 할 것!
-    2. **설치 파일 압축 아카이브(EasyZip_v<버전>_Setup.zip) 생성**:  
-       `powershell -Command "Compress-Archive -Path '<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.exe' -DestinationPath '<프로젝트_경로>\dist\EasyZip_v<버전>_Setup.zip' -Force"`
-    3. 설치 파일 생성 요구 시 타사 도구(`iscc`, `makensis` 등)를 일절 찾지 말고, 위 `easyinstall.exe` 절대 경로를 이용하여 즉시 1초 만에 원스톱으로 빌드할 것.
+       > **단일 파일 vs 폴더 패키징 맹점 방지**: DLL(`EasyZipShell.dll`, `archive.dll` 등) 동적 의존 파일이 있으므로 반드시 **`dist\EasyZip` 스테이징 폴더를 `-InputPath`로 전달**하여 모든 종속 파일이 100% 동봉되도록 할 것!
+    2. **통합 서버 배포 (`https://ai-open.kr/programs/`)**:  
+       `& "D:\coding\visualstudio\deploy_programs.ps1"` 실행하여 서버 업로드·`index.html`·`versions.json` 자동 갱신(GitHub Releases 링크/커맨드 사용 금지).
+    3. **자동 업데이트 버전 관리**: `res\EasyZip.rc`의 `ProductVersion`/`FILEVERSION`을 올리면 `PathHelper::GetAppVersion()`이 자동으로 새 버전을 읽어 `AiOpenUpdater::CheckAndUpdateAsync`에 전달한다.
     4. **인스톨러(Setup.exe)의 기존 프로세스 감지 시 대상 디렉터리 종속 맹점 방지 원칙**:
-       - `findRunningProcesses`에서 프로세스를 감지할 때 단순히 `targetDir` 내부 경로만 검사하면, 사용자가 포터블 폴더, 개발/빌드 폴더, 혹은 이전 경로에서 실행 중인 동일 프로그램을 감지하지 못하고 그냥 지나쳐 창이 닫히지 않고 설치되는 결함이 발생함.
-       - 반드시 `curExe == mainExeName`을 최우선 검사하여 **어느 경로에서 실행 중이든 동일한 실행 파일명이면 무조건 프로세스 종료 대상(PID)에 포함**시켜, 100% 안전하게 창을 닫고 교체 설치를 완결할 것.
+       - `findRunningProcesses`에서 `curExe == mainExeName`을 최우선 검사하여 어느 경로에서 실행 중이든 동일 실행 파일명이면 프로세스 종료 대상(PID)에 포함시켜 안전하게 교체 설치할 것.
 
 ### 🛠️ 도구 사용 실수 방지: 줄 번호 포함 금지
 - **방지 원칙**: 파일 수정 도구를 호출할 때는 파일의 **순수한 실제 코드(공백, 들여쓰기 포함, 줄 번호 절대 제외)**만을 정확하게 지정할 것.
@@ -562,6 +562,17 @@ AI 에이전트(당신)가 개발 중 **실제로 저질렀던 치명적인 실�
 - **방지 원칙**:
   1. 업데이터 및 버전 표시에 사용하는 버전 문자열은 절대 코드에 하드코딩하지 말고, `GetFileVersionInfoW` / `VerQueryValueW`를 사용하는 `PathHelper::GetAppVersion()`으로 `EasyZip.exe` 리소스(`VS_VERSION_INFO`)에서 직접 동적 조회할 것.
   2. 환경설정 [일반 설정] 탭(`SettingsDlg`)과 `AppSettings`(`AutoUpdate`, 기본값 `1`)에 자동 업데이트 확인 여부 및 수동 확인 버튼을 제공하고, `MainWindow::Initialize`에서 `AutoUpdate`가 켜진 경우 `AiOpenUpdater::CheckInBackground`를 실행할 것.
+
+### 📂 '알아서 풀기' 단일 폴더 충돌 시 `stripPrefix` 적용 및 이중 폴더(`폴더 (2)\폴더`) 방지 원칙 (v1.4.8)
+- **실제 실수**:
+  - 단일 루트 폴더(`singleFolder`)를 가진 아카이브를 '알아서 풀기'할 때 대상 경로에 이미 같은 이름의 `폴더`가 존재하면 `폴더 (1)`, `폴더 (2)` 고유 디렉터리를 생성하여 추출 대상 경로(`targetDir`)로 지정함.
+  - 그러나 이어지는 `ArchiveEngine::ExtractAll` 호출에서 루트 폴더 접두사(`stripPrefix = singleFolder`)를 제거하지 않아, 내부 엔트리 `폴더\...`가 그대로 들어가 **`폴더 (2)\폴더\...`** 형태의 이중 폴더가 만들어짐.
+  - 또한 `ArchiveEngine`/`UnrarEngine`에서 `outRelative == normPrefix`인 디렉터리 엔트리 자체를 비우지 않고 폴더명을 유지했으며, `SevenZipEngine::ExtractSelected`는 `stripPrefix` 파라미터를 아예 구현하지 않고 무시하고 있었음.
+- **방지 원칙**:
+  1. 단일 루트 폴더 충돌로 `폴더 (1)`, `폴더 (2)` 새 폴더에 풀 때는 반드시 `ExtractAll(..., stripPrefix = singleFolder)`를 호출해 내부 루트 폴더 접두사를 벗기고 **`폴더 (2)\내용물`** 구조로 직접 해제할 것.
+  2. `stripPrefix` 적용 시 `isDir && outRelative == normPrefix`인 루트 디렉터리 엔트리 자체는 빈 경로(`""`)로 매핑해 빈 이중 하위 폴더 생성을 차단할 것.
+  3. `SevenZipEngine::ExtractSelected` 등 모든 백엔드 엔진이 `stripPrefix`를 빠짐없이 동일하게 지원하도록(7z는 추출 후 O(1) `MoveFileExW` 상향 이동 처리) 완결할 것.
+
 
 
 

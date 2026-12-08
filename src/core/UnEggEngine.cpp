@@ -171,6 +171,8 @@ namespace EasyZip
                 }
             }
 
+            if (outRel.empty()) return EGG_ERROR_SKIP;
+
             std::wstring fullTarget = PathHelper::Combine(ctx->destDir, outRel);
             PathHelper::EnsureDirectoryExists(PathHelper::GetDirectory(fullTarget));
             wcsncpy_s(ext->fileName, MAX_PATH, fullTarget.c_str(), _TRUNCATE);

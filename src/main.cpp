@@ -60,14 +60,16 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
         std::wstring targetDir;
         std::wstring openTarget;
         std::wstring singleFolder;
+        std::wstring stripPrefix;
         if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder, &usedPassword))
         {
             std::wstring expectedFolder = PathHelper::Combine(parentDir, singleFolder);
             if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))
             {
-                // 이미 동일한 폴더/파일이 존재함 -> 기존 폴더에 합치지 않고 singleFolder (1), (2) 등으로 고유 폴더 생성
+                // 이미 동일한 폴더/파일이 존재함 -> singleFolder (1), (2) 생성 후 내부 최상위 폴더 접두사를 벗겨 이중 폴더 방지
                 targetDir = PathHelper::GetUniqueDirectoryPath(parentDir, singleFolder);
                 openTarget = targetDir;
+                stripPrefix = singleFolder;
             }
             else
             {
@@ -96,7 +98,8 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
             &errMsg,
             "",
             progress.GetHwnd(),
-            usedPassword);
+            usedPassword,
+            stripPrefix);
 
         progress.Close();
 

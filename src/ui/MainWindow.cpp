@@ -772,6 +772,7 @@ namespace EasyZip
         // 알아서 풀기(Smart Extract) 분기 (전체 풀기 시)
         std::wstring extractDestDir = targetDir;
         std::wstring openTargetDir = targetDir;
+        std::wstring stripPrefix;
 
         if (targets.empty())
         {
@@ -781,9 +782,10 @@ namespace EasyZip
                 std::wstring expectedFolder = PathHelper::Combine(targetDir, singleFolder);
                 if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))
                 {
-                    // 이미 동일한 폴더/파일이 존재함 -> 기존 폴더에 합치지 않고 고유 폴더 생성 (1), (2)
+                    // 이미 동일한 폴더/파일이 존재함 -> 고유 폴더 (1), (2) 생성 후 내부 최상위 폴더 접두사를 벗겨 이중 폴더 방지
                     extractDestDir = PathHelper::GetUniqueDirectoryPath(targetDir, singleFolder);
                     openTargetDir = extractDestDir;
+                    stripPrefix = singleFolder;
                 }
                 else
                 {
@@ -817,7 +819,8 @@ namespace EasyZip
                 &errMsg,
                 m_currentCodepage,
                 progress.GetHwnd(),
-                m_archivePasswordUtf8);
+                m_archivePasswordUtf8,
+                stripPrefix);
         }
         else
         {

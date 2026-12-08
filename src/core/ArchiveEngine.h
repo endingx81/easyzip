@@ -81,7 +81,8 @@ namespace EasyZip
             std::wstring* outErrorMessage = nullptr,
             const std::string& codepage = "",
             HWND hWndOwner = NULL,
-            const std::string& defaultPassphrase = "");
+            const std::string& defaultPassphrase = "",
+            const std::wstring& stripPrefix = L"");
 
         // Extracts only specified files/folders to destDir
         static bool ExtractSelected(
