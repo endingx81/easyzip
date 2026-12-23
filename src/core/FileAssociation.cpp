@@ -13,7 +13,7 @@ namespace EasyZip
         static const std::vector<std::wstring> s_exts = {
             L".zip", L".7z", L".rar", L".alz", L".egg",
             L".tar", L".gz", L".tgz", L".bz2", L".tbz2",
-            L".xz", L".txz", L".iso", L".cab", L".001"
+            L".xz", L".txz", L".iso", L".cab", L".001", L".ezc"
         };
         return s_exts;
     }

@@ -777,7 +777,16 @@ namespace EasyZip
         if (targets.empty())
         {
             std::wstring singleFolder;
-            if (ArchiveEngine::IsSingleFolderArchive(m_currentArchivePath, singleFolder, &m_archivePasswordUtf8, m_archivePasswordUtf8))
+            std::wstring curExt = PathHelper::GetExtension(m_currentArchivePath);
+            std::transform(curExt.begin(), curExt.end(), curExt.begin(), ::towlower);
+            if (curExt == L".ezc")
+            {
+                // .ezc holds exactly one file: decrypt it into the chosen
+                // folder instead of wrapping it in an archive-named folder.
+                extractDestDir = targetDir;
+                openTargetDir = targetDir;
+            }
+            else if (ArchiveEngine::IsSingleFolderArchive(m_currentArchivePath, singleFolder, &m_archivePasswordUtf8, m_archivePasswordUtf8))
             {
                 std::wstring expectedFolder = PathHelper::Combine(targetDir, singleFolder);
                 if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))
@@ -1286,7 +1295,7 @@ namespace EasyZip
                     OPENFILENAMEW ofn = { 0 };
                     ofn.lStructSize = sizeof(ofn);
                     ofn.hwndOwner = hWnd;
-                    ofn.lpstrFilter = L"모든 지원 아카이브 (*.zip;*.7z;*.rar;*.alz;*.egg;*.tar;*.gz;*.bz2;*.xz;*.iso)\0*.zip;*.7z;*.rar;*.alz;*.egg;*.tar;*.gz;*.tgz;*.bz2;*.tbz2;*.xz;*.txz;*.iso;*.cab;*.001\0"
+                    ofn.lpstrFilter = L"모든 지원 아카이브 (*.zip;*.7z;*.rar;*.alz;*.egg;*.ezc;*.tar;*.gz;*.bz2;*.xz;*.iso)\0*.zip;*.7z;*.rar;*.alz;*.egg;*.ezc;*.tar;*.gz;*.tgz;*.bz2;*.tbz2;*.xz;*.txz;*.iso;*.cab;*.001\0"
                                       L"ZIP 아카이브 (*.zip)\0*.zip\0"
                                       L"7-Zip 아카이브 (*.7z)\0*.7z\0"
                                       L"RAR 아카이브 (*.rar)\0*.rar\0"

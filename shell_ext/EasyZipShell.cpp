@@ -62,7 +62,7 @@ static bool IsArchiveFile(const std::wstring& path)
     static const wchar_t* exts[] = {
         L".zip", L".7z", L".rar", L".tar", L".gz", L".tgz",
         L".bz2", L".tbz2", L".xz", L".txz", L".iso", L".cab",
-        L".zst", L".tzst", L".lz", L".lzh", L".alz", L".egg",
+        L".zst", L".tzst", L".lz", L".lzh", L".alz", L".egg", L".ezc",
         L".001"
     };
 

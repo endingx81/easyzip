@@ -9,6 +9,7 @@
 #include "PathHelper.h"
 #include "AppSettings.h"
 #include "ArchiveEngine.h"
+#include "EzcEngine.h"
 #include "BatchCoordinator.h"
 #include "FileAssociation.h"
 #include "MainWindow.h"
@@ -61,7 +62,14 @@ static void PerformSmartExtract(const std::vector<std::wstring>& archives)
         std::wstring openTarget;
         std::wstring singleFolder;
         std::wstring stripPrefix;
-        if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder, &usedPassword))
+        if (EzcEngine::IsEzcArchive(arc))
+        {
+            // .ezc holds exactly one file: decrypt it next to the .ezc
+            // instead of wrapping it in a folder named after the archive.
+            targetDir = parentDir;
+            openTarget = parentDir;
+        }
+        else if (ArchiveEngine::IsSingleFolderArchive(arc, singleFolder, &usedPassword))
         {
             std::wstring expectedFolder = PathHelper::Combine(parentDir, singleFolder);
             if (PathHelper::DirectoryExists(expectedFolder) || PathHelper::FileExists(expectedFolder))

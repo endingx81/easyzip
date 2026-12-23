@@ -105,6 +105,7 @@
 #define IDC_CHK_EXT_TBZ2            5028
 #define IDC_CHK_EXT_TXZ             5029
 #define IDC_CHK_EXT_001             5045
+#define IDC_CHK_EXT_EZC             5049
 // Tab 1: Shell Integration
 #define IDC_GRP_SHELL               5030
 #define IDC_CHK_ENABLE_SHELL_MENU   5031

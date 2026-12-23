@@ -15,7 +15,7 @@ namespace EasyZip
         IDC_GRP_ASSOC,
         IDC_CHK_EXT_ZIP, IDC_CHK_EXT_7Z, IDC_CHK_EXT_RAR, IDC_CHK_EXT_ALZ, IDC_CHK_EXT_EGG,
         IDC_CHK_EXT_TAR, IDC_CHK_EXT_GZ, IDC_CHK_EXT_BZ2, IDC_CHK_EXT_XZ, IDC_CHK_EXT_ISO,
-        IDC_CHK_EXT_CAB, IDC_CHK_EXT_TGZ, IDC_CHK_EXT_TBZ2, IDC_CHK_EXT_TXZ, IDC_CHK_EXT_001,
+        IDC_CHK_EXT_CAB, IDC_CHK_EXT_TGZ, IDC_CHK_EXT_TBZ2, IDC_CHK_EXT_TXZ, IDC_CHK_EXT_001, IDC_CHK_EXT_EZC,
         IDC_LBL_WIN11_HINT,
         IDC_BTN_SELECT_ALL_ASSOC, IDC_BTN_CLEAR_ALL_ASSOC, IDC_BTN_CONNECT_SELECTED, IDC_BTN_WIN11_DEFAULT_APPS
     };
@@ -34,7 +34,7 @@ namespace EasyZip
             { IDC_CHK_EXT_XZ,  L".xz" },  { IDC_CHK_EXT_ISO, L".iso" },
             { IDC_CHK_EXT_CAB, L".cab" }, { IDC_CHK_EXT_TGZ, L".tgz" },
             { IDC_CHK_EXT_TBZ2, L".tbz2" }, { IDC_CHK_EXT_TXZ, L".txz" },
-            { IDC_CHK_EXT_001, L".001" },
+            { IDC_CHK_EXT_001, L".001" }, { IDC_CHK_EXT_EZC, L".ezc" },
         };
 
         int failed = 0;
@@ -146,6 +146,7 @@ namespace EasyZip
             CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, FileAssociation::IsExtensionRegistered(L".tbz2") ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, FileAssociation::IsExtensionRegistered(L".txz") ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_CHK_EXT_001, FileAssociation::IsExtensionRegistered(L".001") ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_CHK_EXT_EZC, FileAssociation::IsExtensionRegistered(L".ezc") ? BST_CHECKED : BST_UNCHECKED);
 
             // Tab 1: Shell Integration
             CheckDlgButton(hDlg, IDC_CHK_ENABLE_SHELL_MENU, AppSettings::Instance().GetEnableShellMenu() ? BST_CHECKED : BST_UNCHECKED);
@@ -204,6 +205,7 @@ namespace EasyZip
                 CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, BST_CHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, BST_CHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_001, BST_CHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_EZC, BST_CHECKED);
                 return TRUE;
 
             case IDC_BTN_CLEAR_ALL_ASSOC:
@@ -222,6 +224,7 @@ namespace EasyZip
                 CheckDlgButton(hDlg, IDC_CHK_EXT_TBZ2, BST_UNCHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_TXZ, BST_UNCHECKED);
                 CheckDlgButton(hDlg, IDC_CHK_EXT_001, BST_UNCHECKED);
+                CheckDlgButton(hDlg, IDC_CHK_EXT_EZC, BST_UNCHECKED);
                 return TRUE;
 
             case IDC_BTN_CONNECT_SELECTED:

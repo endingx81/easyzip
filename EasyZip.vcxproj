@@ -119,6 +119,7 @@ copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" 
     <ClInclude Include="src\core\PathHelper.h" />
     <ClInclude Include="src\core\SevenZipEngine.h" />
     <ClInclude Include="src\core\UnEggEngine.h" />
+    <ClInclude Include="src\core\EzcEngine.h" />
     <ClInclude Include="src\core\UnrarEngine.h" />
     <ClInclude Include="src\core\ZipSplitEngine.h" />
     <ClInclude Include="src\ui\CompressDlg.h" />
@@ -139,6 +140,7 @@ copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" 
     <ClCompile Include="src\core\PathHelper.cpp" />
     <ClCompile Include="src\core\SevenZipEngine.cpp" />
     <ClCompile Include="src\core\UnEggEngine.cpp" />
+    <ClCompile Include="src\core\EzcEngine.cpp" />
     <ClCompile Include="src\core\UnrarEngine.cpp" />
     <ClCompile Include="src\core\ZipSplitEngine.cpp" />
     <ClCompile Include="src\main.cpp" />

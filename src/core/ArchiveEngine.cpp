@@ -2,6 +2,7 @@
 #include "UnrarEngine.h"
 #include "SevenZipEngine.h"
 #include "UnEggEngine.h"
+#include "EzcEngine.h"
 #include "ZipSplitEngine.h"
 #include "PathHelper.h"
 #include "EncodingHelper.h"
@@ -124,7 +125,7 @@ namespace EasyZip
         static const std::unordered_set<std::wstring> s_exts = {
             L".zip", L".7z", L".rar", L".tar", L".gz", L".tgz",
             L".bz2", L".tbz2", L".xz", L".txz", L".iso", L".cab",
-            L".alz", L".egg", L".001"
+            L".alz", L".egg", L".001", L".ezc"
         };
         if (s_exts.find(ext) != s_exts.end()) return true;
 
@@ -166,6 +167,11 @@ namespace EasyZip
 
         // 웹에서 다운로드된 압축 파일의 인터넷 출처 차단 태그(Zone.Identifier) 자동 해제
         PathHelper::UnblockFile(archivePath);
+
+        if (EzcEngine::IsEzcArchive(archivePath))
+        {
+            return false;
+        }
 
         if (UnrarEngine::IsRarArchive(archivePath) || 
             UnEggEngine::IsEggOrAlzArchive(archivePath) ||
@@ -307,6 +313,11 @@ namespace EasyZip
         for (const auto& vol : PathHelper::GetVolumeFiles(archivePath))
         {
             PathHelper::UnblockFile(vol);
+        }
+
+        if (EzcEngine::IsEzcArchive(archivePath))
+        {
+            return EzcEngine::ReadEntries(archivePath, outEntries, outErrorMessage, hWndOwner, outPassword, defaultPassphrase);
         }
 
         if (SevenZipEngine::IsSevenZipArchive(archivePath))
@@ -707,6 +718,20 @@ namespace EasyZip
         for (const auto& vol : PathHelper::GetVolumeFiles(archivePath))
         {
             PathHelper::UnblockFile(vol);
+        }
+
+        if (EzcEngine::IsEzcArchive(archivePath))
+        {
+            return EzcEngine::ExtractSelected(
+                archivePath,
+                destDir,
+                targetPaths,
+                onProgress,
+                isCanceled,
+                outErrorMessage,
+                hWndOwner,
+                defaultPassphrase,
+                stripPrefix);
         }
 
         if (UnrarEngine::IsRarArchive(archivePath))
@@ -1740,6 +1765,11 @@ namespace EasyZip
         const std::string& codepage,
         HWND hWndOwner)
     {
+        if (EzcEngine::IsEzcArchive(archivePath))
+        {
+            return EzcEngine::TestArchive(archivePath, onProgress, isCanceled, outErrorMessage, hWndOwner);
+        }
+
         if (UnrarEngine::IsRarArchive(archivePath))
         {
             return UnrarEngine::TestArchive(archivePath, onProgress, isCanceled, outErrorMessage, hWndOwner);

@@ -26,7 +26,7 @@
 - **멀티스레드 병렬 추출**: CPU 멀티코어와 NVMe/SSD 대역폭을 최대로 가동하여 파일 단위 동시 병렬 디스크 쓰기.
 - **1MB 대용량 I/O 버퍼링**: 디스크 I/O 시스템 호출 오버헤드를 90% 이상 감축.
 - **지원 포맷**:
-  - `ALZ`, `EGG`, `ZIP`, `7Z`, `RAR` (RAR4/RAR5), `TAR`, `GZ`, `TGZ`, `BZ2`, `TBZ2`, `XZ`, `TXZ`, `ISO`, `CAB`, `ZST`, `LZ`, `LZH`
+  - `ALZ`, `EGG`, `EZC`(EasyCrypt 복호화), `ZIP`, `7Z`, `RAR` (RAR4/RAR5), `TAR`, `GZ`, `TGZ`, `BZ2`, `TBZ2`, `XZ`, `TXZ`, `ISO`, `CAB`, `ZST`, `LZ`, `LZH`
 - **실시간 통계 모달**: 처리 속도(`MB/s`), 예상 남은 시간, 실시간 게이지 제공.
 
 ### 4. 🗂️ 자체 내장 탐색기 (Dual-Mode)
