@@ -129,6 +129,7 @@ copy /y "$(ProjectDir)third_party\unegg\bin\UnEGG64.dll" "$(OutDir)UnEGG64.dll" 
     <ClInclude Include="src\ui\ProgressDlg.h" />
     <ClInclude Include="src\ui\SettingsDlg.h" />
     <ClInclude Include="src\ui\SystemIconHelper.h" />
+    <ClInclude Include="src\ui\UiTheme.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\core\AppSettings.cpp" />

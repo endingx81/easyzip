@@ -3,6 +3,7 @@
 #include "FileAssociation.h"
 #include "PathHelper.h"
 #include "res/resource.h"
+#include "UiTheme.h"
 #include "../../../common/AiOpenUpdater.h"
 #include <commctrl.h>
 #include <uxtheme.h>
@@ -112,7 +113,14 @@ namespace EasyZip
         {
         case WM_INITDIALOG:
         {
+            // White background + blue primary button (clearMax v1.39 style).
+            // Tab control itself stays native: its strip/page are already
+            // light gray. EnableThemeDialogTexture makes themed checkboxes
+            // draw the tab-page background instead of a gray rectangle;
+            // the dialog erase below still paints the area outside the
+            // tab white.
             EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+            UiTheme::ApplyDialogTheme(hDlg, IDOK);
 
             HWND hTab = GetDlgItem(hDlg, IDC_TAB_SETTINGS);
             TCITEMW tie = { 0 };
@@ -179,12 +187,20 @@ namespace EasyZip
             break;
         }
 
+        // Settings keeps the original theme-texture background handling:
+        // EnableThemeDialogTexture (above) + transparent statics. Any
+        // WM_ERASEBKGND/WM_CTLCOLOR* override here left COLOR_BTNFACE
+        // rectangles behind the themed checkboxes (verified by capture).
+        // The tab page/strip stay light gray; only the buttons change.
         case WM_CTLCOLORSTATIC:
         {
             HDC hdc = reinterpret_cast<HDC>(wParam);
             SetBkMode(hdc, TRANSPARENT);
             return reinterpret_cast<INT_PTR>(GetStockObject(NULL_BRUSH));
         }
+
+        case WM_DRAWITEM:
+            return UiTheme::HandleDrawItem(lParam);
 
         case WM_COMMAND:
             switch (LOWORD(wParam))

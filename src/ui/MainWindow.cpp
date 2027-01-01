@@ -11,6 +11,7 @@ constexpr UINT WM_AIOPEN_UPDATE_AVAIL = WM_APP + 77;
 #include "FileAssociation.h"
 #include "OleDropSource.h"
 #include "PasswordDlg.h"
+#include "UiTheme.h"
 #include "res/resource.h"
 #include <commctrl.h>
 #include <commdlg.h>
@@ -63,13 +64,13 @@ namespace EasyZip
         // Register main window class
         WNDCLASSEXW wc = { 0 };
         wc.cbSize = sizeof(wc);
-        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.style = 0; // no CS_HREDRAW/CS_VREDRAW: full-window redraw on resize flickers; exposed areas are invalidated by the system
         wc.lpfnWndProc = WndProc;
         wc.hInstance = hInstance;
         wc.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
         wc.hIconSm = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
         wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
-        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        wc.hbrBackground = UiTheme::WhiteBrush();
         wc.lpszMenuName = MAKEINTRESOURCEW(IDR_MAIN_MENU);
         wc.lpszClassName = MAIN_WINDOW_CLASS;
         RegisterClassExW(&wc);
@@ -80,7 +81,7 @@ namespace EasyZip
         sc.lpfnWndProc = SplitterProc;
         sc.hInstance = hInstance;
         sc.hCursor = LoadCursorW(NULL, IDC_SIZEWE);
-        sc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        sc.hbrBackground = UiTheme::SplitterBrush(); // dark gray -> light gray, color only
         sc.lpszClassName = SPLITTER_CLASS;
         RegisterClassExW(&sc);
 
@@ -182,12 +183,14 @@ namespace EasyZip
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
             0, 0, 50, 24, m_hWnd, reinterpret_cast<HMENU>(IDC_BTN_UP_FOLDER), m_hInstance, NULL);
         SendMessageW(m_hBtnUp, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
+        UiTheme::StyleButton(m_hBtnUp, false);
 
         m_hAddressBar = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"Edit", L"/",
-            WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL,
+            WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL | ES_MULTILINE,
             0, 0, 100, 24, m_hWnd, reinterpret_cast<HMENU>(IDC_ADDRESS_BAR), m_hInstance, NULL);
         SendMessageW(m_hAddressBar, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
+        UiTheme::MakeEditTextCentered(m_hAddressBar);
 
         HIMAGELIST hSysIcons = SystemIconHelper::Instance().GetSystemImageListSmall();
 
@@ -197,6 +200,9 @@ namespace EasyZip
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS,
             0, 0, 240, 100, m_hWnd, reinterpret_cast<HMENU>(IDC_TREEVIEW), m_hInstance, NULL);
         TreeView_SetImageList(m_hTreeView, hSysIcons, TVSIL_NORMAL);
+        TreeView_SetBkColor(m_hTreeView, UiTheme::kBackground);
+        TreeView_SetTextColor(m_hTreeView, UiTheme::kText);
+        TreeView_SetLineColor(m_hTreeView, UiTheme::kBorder);
         SendMessageW(m_hTreeView, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
 
         // 4. Splitter
@@ -213,6 +219,9 @@ namespace EasyZip
             245, 0, 500, 100, m_hWnd, reinterpret_cast<HMENU>(IDC_LISTVIEW), m_hInstance, NULL);
         ListView_SetExtendedListViewStyle(m_hListView, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_GRIDLINES);
         ListView_SetImageList(m_hListView, hSysIcons, LVSIL_SMALL);
+        ListView_SetBkColor(m_hListView, UiTheme::kBackground);
+        ListView_SetTextBkColor(m_hListView, UiTheme::kBackground);
+        ListView_SetTextColor(m_hListView, UiTheme::kText);
         SendMessageW(m_hListView, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
 
         // Add Columns
@@ -260,6 +269,7 @@ namespace EasyZip
             WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP,
             0, 0, 0, 0, m_hWnd, reinterpret_cast<HMENU>(IDC_STATUSBAR), m_hInstance, NULL);
         SendMessageW(m_hStatusBar, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
+        SendMessageW(m_hStatusBar, SB_SETBKCOLOR, 0, static_cast<LPARAM>(UiTheme::kLightGray));
 
         int sbParts[] = { 400, 700, -1 };
         SendMessageW(m_hStatusBar, SB_SETPARTS, _countof(sbParts), reinterpret_cast<LPARAM>(sbParts));
@@ -279,16 +289,16 @@ namespace EasyZip
         GetWindowRect(m_hStatusBar, &rcStatus);
         int statusHeight = rcStatus.bottom - rcStatus.top;
 
-        // Navigation bar
+        // Navigation bar (rects unchanged; moves are batched with
+        // DeferWindowPos so resize/splitter drags repaint once instead of
+        // once per control, which flickered and left trails)
         int navY = toolbarHeight + 2;
         int navH = 26;
         int btnUpW = 55;
-        MoveWindow(m_hBtnUp, 6, navY, btnUpW, navH, TRUE);
-        
+
         int addrX = 6 + btnUpW + 6;
         int addrW = width - addrX - 6;
         if (addrW < 100) addrW = 100;
-        MoveWindow(m_hAddressBar, addrX, navY, addrW, navH, TRUE);
 
         // Content Area (TreeView + Splitter + ListView)
         int contentY = navY + navH + 4;
@@ -300,13 +310,20 @@ namespace EasyZip
         if (m_splitterPos > width - 150) m_splitterPos = width - 150;
 
         int splitterWidth = 5;
-        MoveWindow(m_hTreeView, 0, contentY, m_splitterPos, contentH, TRUE);
-        MoveWindow(m_hSplitter, m_splitterPos, contentY, splitterWidth, contentH, TRUE);
-
         int listX = m_splitterPos + splitterWidth;
         int listW = width - listX;
         if (listW < 50) listW = 50;
-        MoveWindow(m_hListView, listX, contentY, listW, contentH, TRUE);
+
+        HDWP hdwp = BeginDeferWindowPos(5);
+        if (hdwp)
+        {
+            hdwp = DeferWindowPos(hdwp, m_hBtnUp, NULL, 6, navY, btnUpW, navH, SWP_NOZORDER | SWP_NOACTIVATE);
+            hdwp = DeferWindowPos(hdwp, m_hAddressBar, NULL, addrX, navY, addrW, navH, SWP_NOZORDER | SWP_NOACTIVATE);
+            hdwp = DeferWindowPos(hdwp, m_hTreeView, NULL, 0, contentY, m_splitterPos, contentH, SWP_NOZORDER | SWP_NOACTIVATE);
+            hdwp = DeferWindowPos(hdwp, m_hSplitter, NULL, m_splitterPos, contentY, splitterWidth, contentH, SWP_NOZORDER | SWP_NOACTIVATE);
+            hdwp = DeferWindowPos(hdwp, m_hListView, NULL, listX, contentY, listW, contentH, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (hdwp) EndDeferWindowPos(hdwp);
+        }
 
         SendMessageW(m_hStatusBar, WM_SIZE, 0, 0);
     }
@@ -454,7 +471,7 @@ namespace EasyZip
         TreeView_SelectItem(m_hTreeView, hRoot);
 
         SendMessageW(m_hTreeView, WM_SETREDRAW, TRUE, 0);
-        InvalidateRect(m_hTreeView, NULL, TRUE);
+        InvalidateRect(m_hTreeView, NULL, FALSE);
     }
 
     void MainWindow::CollapseAllTreeNodes()
@@ -475,7 +492,7 @@ namespace EasyZip
         SendMessageW(m_hTreeView, WM_SETREDRAW, FALSE, 0);
         collapseRecursive(collapseRecursive, hRoot);
         SendMessageW(m_hTreeView, WM_SETREDRAW, TRUE, 0);
-        InvalidateRect(m_hTreeView, NULL, TRUE);
+        InvalidateRect(m_hTreeView, NULL, FALSE);
     }
 
     void MainWindow::PopulateListView(const std::wstring& folderPath)
@@ -602,7 +619,7 @@ namespace EasyZip
         }
 
         SendMessageW(m_hListView, WM_SETREDRAW, TRUE, 0);
-        InvalidateRect(m_hListView, NULL, TRUE);
+        InvalidateRect(m_hListView, NULL, FALSE);
 
         UpdateStatusBar();
     }
@@ -1109,6 +1126,7 @@ namespace EasyZip
                 GetCursorPos(&pt);
                 ScreenToClient(pMain->m_hWnd, &pt);
 
+                if (pt.x == pMain->m_splitterPos) return 0;
                 pMain->m_splitterPos = pt.x;
                 RECT rc;
                 GetClientRect(pMain->m_hWnd, &rc);
@@ -1151,6 +1169,20 @@ namespace EasyZip
             }
             return 0;
 
+        case WM_ERASEBKGND:
+            // WS_CLIPCHILDREN is set, so this only fills the exposed
+            // navigation strip with the final white background.
+            return UiTheme::EraseWhite(hWnd, reinterpret_cast<HDC>(wParam));
+
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            return UiTheme::HandleCtlColor(msg, wParam);
+
+        case WM_DRAWITEM:
+            if (UiTheme::HandleDrawItem(lParam)) return TRUE;
+            break;
+
         case WM_GETMINMAXINFO:
         {
             MINMAXINFO* pMMI = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -1188,6 +1220,19 @@ namespace EasyZip
             if (pThis)
             {
                 NMHDR* pnm = reinterpret_cast<NMHDR*>(lParam);
+
+                // Toolbar strip: dark gray -> light gray (color only;
+                // buttons/icons/text are still drawn by the control)
+                if (pnm->idFrom == IDC_TOOLBAR && pnm->code == NM_CUSTOMDRAW)
+                {
+                    NMTBCUSTOMDRAW* ptb = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
+                    if (ptb->nmcd.dwDrawStage == CDDS_PREPAINT)
+                    {
+                        FillRect(ptb->nmcd.hdc, &ptb->nmcd.rc, UiTheme::LightGrayBrush());
+                        return CDRF_DODEFAULT;
+                    }
+                    return CDRF_DODEFAULT;
+                }
 
                 // TreeView item selected
                 if (pnm->idFrom == IDC_TREEVIEW && pnm->code == TVN_SELCHANGEDW)
@@ -1400,7 +1445,20 @@ namespace EasyZip
 
                 case IDM_HELP_ABOUT:
                     DialogBoxW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_ABOUT), hWnd,
-                        [](HWND hDlg, UINT m, WPARAM w, LPARAM) -> INT_PTR {
+                        [](HWND hDlg, UINT m, WPARAM w, LPARAM l) -> INT_PTR {
+                            if (m == WM_INITDIALOG) {
+                                UiTheme::ApplyDialogTheme(hDlg, IDOK);
+                                return TRUE;
+                            }
+                            if (m == WM_ERASEBKGND) {
+                                return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(w));
+                            }
+                            if (m == WM_CTLCOLORDLG || m == WM_CTLCOLORSTATIC || m == WM_CTLCOLORBTN) {
+                                return UiTheme::HandleCtlColor(m, w);
+                            }
+                            if (m == WM_DRAWITEM) {
+                                return UiTheme::HandleDrawItem(l);
+                            }
                             if (m == WM_COMMAND && (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL)) {
                                 EndDialog(hDlg, IDOK);
                                 return TRUE;

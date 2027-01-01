@@ -2,6 +2,7 @@
 #include "AppSettings.h"
 #include "PathHelper.h"
 #include "res/resource.h"
+#include "UiTheme.h"
 #include <commdlg.h>
 
 namespace EasyZip
@@ -62,6 +63,13 @@ namespace EasyZip
         {
             pState = reinterpret_cast<DialogState*>(lParam);
             SetWindowLongPtrW(hDlg, DWLP_USER, reinterpret_cast<LONG_PTR>(pState));
+
+            UiTheme::ApplyDialogTheme(hDlg, IDOK);
+            // Input text vertical centering: fit edit height to the font
+            // (single-line edits ignore EM_SETRECT top; password fields
+            // cannot be multiline). Centers stay on the label lines.
+            UiTheme::FitEditHeightToFont(GetDlgItem(hDlg, IDC_EDT_DEST_PATH));
+            UiTheme::FitEditHeightToFont(GetDlgItem(hDlg, IDC_EDT_PASSWORD));
 
             if (!pState || !pState->options) return TRUE;
 
@@ -129,6 +137,19 @@ namespace EasyZip
 
             return TRUE;
         }
+
+        case WM_ERASEBKGND:
+            return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(wParam));
+
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return UiTheme::HandleCtlColor(msg, wParam);
+
+        case WM_DRAWITEM:
+            return UiTheme::HandleDrawItem(lParam);
 
         case WM_COMMAND:
             switch (LOWORD(wParam))

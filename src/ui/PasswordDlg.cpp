@@ -1,6 +1,7 @@
 #include "PasswordDlg.h"
 #include "res/resource.h"
 #include "PathHelper.h"
+#include "UiTheme.h"
 
 namespace EasyZip
 {
@@ -39,6 +40,9 @@ namespace EasyZip
             pState = reinterpret_cast<PasswordPromptState*>(lParam);
             SetWindowLongPtrW(hDlg, DWLP_USER, reinterpret_cast<LONG_PTR>(pState));
 
+            UiTheme::ApplyDialogTheme(hDlg, IDOK);
+            UiTheme::FitEditHeightToFont(GetDlgItem(hDlg, IDC_EDT_INPUT_PASSWORD));
+
             if (pState && !pState->archiveName.empty())
             {
                 std::wstring hint = L"['" + PathHelper::GetFileName(pState->archiveName) + L"'] 암호로 보호되어 있습니다.\n암호를 입력해 주세요:";
@@ -49,6 +53,19 @@ namespace EasyZip
             SetFocus(GetDlgItem(hDlg, IDC_EDT_INPUT_PASSWORD));
             return FALSE;
         }
+
+        case WM_ERASEBKGND:
+            return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(wParam));
+
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return UiTheme::HandleCtlColor(uMsg, wParam);
+
+        case WM_DRAWITEM:
+            return UiTheme::HandleDrawItem(lParam);
 
         case WM_COMMAND:
         {
@@ -62,7 +79,7 @@ namespace EasyZip
                 {
                     // 0 removes password mask, non-zero sets mask char (default bullet is 0x25CF or L'*')
                     SendMessageW(hEdit, EM_SETPASSWORDCHAR, checked ? 0 : L'*', 0);
-                    InvalidateRect(hEdit, NULL, TRUE);
+                    InvalidateRect(hEdit, NULL, FALSE); // edit paints its own bg; erasing first flickers
                 }
                 return TRUE;
             }

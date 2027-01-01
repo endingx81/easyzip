@@ -3,8 +3,12 @@
 #include "AppSettings.h"
 #include "PathHelper.h"
 #include "res/resource.h"
+#include "UiTheme.h"
 #include <commctrl.h>
 #include <shellapi.h>
+#include <uxtheme.h>
+
+#pragma comment(lib, "uxtheme.lib")
 
 namespace EasyZip
 {
@@ -35,6 +39,12 @@ namespace EasyZip
                 SetWindowTextW(m_hDlg, m_title.c_str());
             }
 
+            // Blue progress on a light gray track (colors only). The
+            // themed progress bar ignores PBM_SETBARCOLOR, so the theme
+            // is turned off for this control only.
+            SetWindowTheme(GetDlgItem(m_hDlg, IDC_PROG_BAR), L"", L"");
+            SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETBARCOLOR, 0, static_cast<LPARAM>(UiTheme::kPrimary));
+            SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETBKCOLOR, 0, static_cast<LPARAM>(UiTheme::kLightGray));
             SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETRANGE32, 0, 1000);
             SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETPOS, 0, 0);
 
@@ -129,7 +139,21 @@ namespace EasyZip
         case WM_INITDIALOG:
             pThis = reinterpret_cast<ProgressDlg*>(lParam);
             SetWindowLongPtrW(hDlg, DWLP_USER, reinterpret_cast<LONG_PTR>(pThis));
+            UiTheme::ApplyDialogTheme(hDlg, IDC_BTN_PAUSE);
             return TRUE;
+
+        case WM_ERASEBKGND:
+            return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(wParam));
+
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return UiTheme::HandleCtlColor(msg, wParam);
+
+        case WM_DRAWITEM:
+            return UiTheme::HandleDrawItem(lParam);
 
         case WM_COMMAND:
             switch (LOWORD(wParam))
