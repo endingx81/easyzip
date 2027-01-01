@@ -39,9 +39,8 @@ namespace EasyZip
                 SetWindowTextW(m_hDlg, m_title.c_str());
             }
 
-            // Blue progress on a light gray track (colors only). The
-            // themed progress bar ignores PBM_SETBARCOLOR, so the theme
-            // is turned off for this control only.
+            // Square blue progress on a #F4F5F7 track (clearMax v1.46);
+            // UiTheme subclasses the bar and paints it directly.
             SetWindowTheme(GetDlgItem(m_hDlg, IDC_PROG_BAR), L"", L"");
             SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETBARCOLOR, 0, static_cast<LPARAM>(UiTheme::kPrimary));
             SendDlgItemMessageW(m_hDlg, IDC_PROG_BAR, PBM_SETBKCOLOR, 0, static_cast<LPARAM>(UiTheme::kLightGray));
@@ -150,7 +149,7 @@ namespace EasyZip
         case WM_CTLCOLORBTN:
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORLISTBOX:
-            return UiTheme::HandleCtlColor(msg, wParam);
+            return UiTheme::HandleCtlColor(msg, wParam, lParam);
 
         case WM_DRAWITEM:
             return UiTheme::HandleDrawItem(lParam);

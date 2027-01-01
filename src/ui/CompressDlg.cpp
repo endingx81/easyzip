@@ -146,7 +146,7 @@ namespace EasyZip
         case WM_CTLCOLORBTN:
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORLISTBOX:
-            return UiTheme::HandleCtlColor(msg, wParam);
+            return UiTheme::HandleCtlColor(msg, wParam, lParam);
 
         case WM_DRAWITEM:
             return UiTheme::HandleDrawItem(lParam);

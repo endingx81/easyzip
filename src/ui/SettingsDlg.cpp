@@ -104,7 +104,11 @@ namespace EasyZip
         {
             ShowWindow(GetDlgItem(hDlg, id), (tabIndex == 2) ? SW_SHOW : SW_HIDE);
         }
-        InvalidateRect(hDlg, NULL, TRUE);
+        // Repaint dialog + every child once (all our controls paint
+        // opaque white/card backgrounds, so no erase step is needed
+        // and nothing flickers or leaves the previous tab behind).
+        RedrawWindow(hDlg, NULL, NULL,
+                     RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
     }
 
     INT_PTR CALLBACK SettingsDlg::DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -113,13 +117,9 @@ namespace EasyZip
         {
         case WM_INITDIALOG:
         {
-            // White background + blue primary button (clearMax v1.39 style).
-            // Tab control itself stays native: its strip/page are already
-            // light gray. EnableThemeDialogTexture makes themed checkboxes
-            // draw the tab-page background instead of a gray rectangle;
-            // the dialog erase below still paints the area outside the
-            // tab white.
-            EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+            // clearMax v1.46 standard: white background, tab strip with
+            // bold selected tab + "|" separators (no background), white
+            // card group boxes, blue checkboxes, square buttons.
             UiTheme::ApplyDialogTheme(hDlg, IDOK);
 
             HWND hTab = GetDlgItem(hDlg, IDC_TAB_SETTINGS);
@@ -187,17 +187,15 @@ namespace EasyZip
             break;
         }
 
-        // Settings keeps the original theme-texture background handling:
-        // EnableThemeDialogTexture (above) + transparent statics. Any
-        // WM_ERASEBKGND/WM_CTLCOLOR* override here left COLOR_BTNFACE
-        // rectangles behind the themed checkboxes (verified by capture).
-        // The tab page/strip stay light gray; only the buttons change.
+        case WM_ERASEBKGND:
+            return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(wParam));
+
+        case WM_CTLCOLORDLG:
         case WM_CTLCOLORSTATIC:
-        {
-            HDC hdc = reinterpret_cast<HDC>(wParam);
-            SetBkMode(hdc, TRANSPARENT);
-            return reinterpret_cast<INT_PTR>(GetStockObject(NULL_BRUSH));
-        }
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return UiTheme::HandleCtlColor(msg, wParam, lParam);
 
         case WM_DRAWITEM:
             return UiTheme::HandleDrawItem(lParam);

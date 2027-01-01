@@ -99,6 +99,7 @@ namespace EasyZip
             NULL, NULL, hInstance, this);
 
         if (!m_hWnd) return false;
+        UiTheme::StyleWindowCorners(m_hWnd);
 
         ShowWindow(m_hWnd, nCmdShow);
         UpdateWindow(m_hWnd);
@@ -190,6 +191,7 @@ namespace EasyZip
             WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL | ES_MULTILINE,
             0, 0, 100, 24, m_hWnd, reinterpret_cast<HMENU>(IDC_ADDRESS_BAR), m_hInstance, NULL);
         SendMessageW(m_hAddressBar, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
+        UiTheme::StyleControl(m_hAddressBar);
         UiTheme::MakeEditTextCentered(m_hAddressBar);
 
         HIMAGELIST hSysIcons = SystemIconHelper::Instance().GetSystemImageListSmall();
@@ -204,6 +206,7 @@ namespace EasyZip
         TreeView_SetTextColor(m_hTreeView, UiTheme::kText);
         TreeView_SetLineColor(m_hTreeView, UiTheme::kBorder);
         SendMessageW(m_hTreeView, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
+        UiTheme::StyleControl(m_hTreeView);
 
         // 4. Splitter
         m_hSplitter = CreateWindowExW(
@@ -263,6 +266,9 @@ namespace EasyZip
         lvc.pszText = const_cast<LPWSTR>(L"암호");
         ListView_InsertColumn(m_hListView, 6, &lvc);
 
+        // Header row (#F4F5F7) + scroll bars, clearMax v1.46 painting.
+        UiTheme::StyleControl(m_hListView);
+
         // 6. Status Bar
         m_hStatusBar = CreateWindowExW(
             0, STATUSCLASSNAMEW, NULL,
@@ -270,6 +276,7 @@ namespace EasyZip
             0, 0, 0, 0, m_hWnd, reinterpret_cast<HMENU>(IDC_STATUSBAR), m_hInstance, NULL);
         SendMessageW(m_hStatusBar, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFont), TRUE);
         SendMessageW(m_hStatusBar, SB_SETBKCOLOR, 0, static_cast<LPARAM>(UiTheme::kLightGray));
+        UiTheme::StyleControl(m_hStatusBar);
 
         int sbParts[] = { 400, 700, -1 };
         SendMessageW(m_hStatusBar, SB_SETPARTS, _countof(sbParts), reinterpret_cast<LPARAM>(sbParts));
@@ -1177,7 +1184,8 @@ namespace EasyZip
         case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
-            return UiTheme::HandleCtlColor(msg, wParam);
+        case WM_CTLCOLORLISTBOX:
+            return UiTheme::HandleCtlColor(msg, wParam, lParam);
 
         case WM_DRAWITEM:
             if (UiTheme::HandleDrawItem(lParam)) return TRUE;
@@ -1221,14 +1229,31 @@ namespace EasyZip
             {
                 NMHDR* pnm = reinterpret_cast<NMHDR*>(lParam);
 
-                // Toolbar strip: dark gray -> light gray (color only;
-                // buttons/icons/text are still drawn by the control)
+                // Toolbar strip: #F4F5F7 (clearMax v1.46); hot/pressed
+                // buttons get a square light fill, icons/text are still
+                // drawn by the control itself.
                 if (pnm->idFrom == IDC_TOOLBAR && pnm->code == NM_CUSTOMDRAW)
                 {
                     NMTBCUSTOMDRAW* ptb = reinterpret_cast<NMTBCUSTOMDRAW*>(lParam);
                     if (ptb->nmcd.dwDrawStage == CDDS_PREPAINT)
                     {
                         FillRect(ptb->nmcd.hdc, &ptb->nmcd.rc, UiTheme::LightGrayBrush());
+                        return CDRF_NOTIFYITEMDRAW;
+                    }
+                    if (ptb->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+                    {
+                        ptb->clrText = UiTheme::kText;
+                        ptb->clrTextHighlight = UiTheme::kText;
+                        if (ptb->nmcd.uItemState & (CDIS_HOT | CDIS_SELECTED))
+                        {
+                            COLORREF fill = (ptb->nmcd.uItemState & CDIS_SELECTED)
+                                                ? UiTheme::kSplitterGray
+                                                : UiTheme::kBackground;
+                            FillRect(ptb->nmcd.hdc, &ptb->nmcd.rc,
+                                     UiTheme::BrushFor(fill));
+                            FrameRect(ptb->nmcd.hdc, &ptb->nmcd.rc,
+                                      UiTheme::BrushFor(UiTheme::kBorder));
+                        }
                         return CDRF_DODEFAULT;
                     }
                     return CDRF_DODEFAULT;
@@ -1454,7 +1479,7 @@ namespace EasyZip
                                 return UiTheme::EraseWhite(hDlg, reinterpret_cast<HDC>(w));
                             }
                             if (m == WM_CTLCOLORDLG || m == WM_CTLCOLORSTATIC || m == WM_CTLCOLORBTN) {
-                                return UiTheme::HandleCtlColor(m, w);
+                                return UiTheme::HandleCtlColor(m, w, l);
                             }
                             if (m == WM_DRAWITEM) {
                                 return UiTheme::HandleDrawItem(l);
